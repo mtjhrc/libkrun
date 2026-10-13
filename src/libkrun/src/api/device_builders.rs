@@ -600,12 +600,12 @@ impl<'a> FsOverlay<'a> {
     fn add_at_path(&mut self, path: &str, entry: VirtualEntry<'a>) -> Result<(), VmmError> {
         let path = path.strip_prefix('/').unwrap_or(path);
         let components: Vec<&str> = path.split('/').collect();
-        let (leaf, parents) = components.split_last().ok_or_else(VmmError::InvalidParam)?;
+        let (leaf, parents) = components.split_last().ok_or(VmmError::InvalidParam)?;
 
         if leaf.is_empty() {
-            return Err(VmmError::InvalidParam());
+            return Err(VmmError::InvalidParam);
         }
-        let leaf_name = CString::new(*leaf).map_err(|_| VmmError::InvalidParam())?;
+        let leaf_name = CString::new(*leaf).map_err(|_| VmmError::InvalidParam)?;
 
         let target = resolve_parent_dirs(&mut self.entries, parents)?;
         target.push(VirtualDirEntry {
@@ -705,7 +705,7 @@ impl<'a> FsDevice<'a> {
             .unwrap()
             .set_permission_semantics(semantics)
         {
-            return Err(VmmError::InvalidParam());
+            return Err(VmmError::InvalidParam);
         }
         Ok(())
     }
@@ -724,7 +724,7 @@ impl<'a> FsDevice<'a> {
     /// Returns `InvalidParam` unless the permission semantics are `LinuxSimplifiedFixedOwner`.
     pub fn set_fixed_owner(&mut self, uid: u32, gid: u32) -> Result<(), VmmError> {
         if !self.inner.lock().unwrap().set_fixed_owner(uid, gid) {
-            return Err(VmmError::InvalidParam());
+            return Err(VmmError::InvalidParam);
         }
         Ok(())
     }
@@ -738,7 +738,7 @@ impl<'a> FsDevice<'a> {
     /// A NullFs device has no host-backed file data and returns `InvalidParam`.
     pub fn set_cache_policy(&mut self, policy: CachePolicy) -> Result<(), VmmError> {
         if !self.inner.lock().unwrap().set_cache_policy(policy) {
-            return Err(VmmError::InvalidParam());
+            return Err(VmmError::InvalidParam);
         }
         Ok(())
     }
@@ -760,7 +760,7 @@ impl<'a> FsDevice<'a> {
             std::time::Duration::from_millis(entry_timeout_ms.into()),
             std::time::Duration::from_millis(attr_timeout_ms.into()),
         ) {
-            return Err(VmmError::InvalidParam());
+            return Err(VmmError::InvalidParam);
         }
         Ok(())
     }
@@ -812,7 +812,7 @@ impl<'a> AttachDevice<'a> for FsDevice<'a> {
         {
             let mut fs = self.inner.lock().unwrap();
             if fs.lacks_fixed_owner() {
-                return Err(VmmError::InvalidParam());
+                return Err(VmmError::InvalidParam);
             }
             // Wire exit code from VMM into the fs device
             fs.set_exit_code(ctx.exit_code().clone());
@@ -948,7 +948,7 @@ impl<'a> ConsoleBuilder<'a> {
             .map(|fd| {
                 port_io::input_to_raw_fd_dup(fd.as_raw_fd()).map_err(|e| {
                     log::error!("dup input fd: {e}");
-                    VmmError::BadFd()
+                    VmmError::BadFd
                 })
             })
             .transpose()?;
@@ -956,7 +956,7 @@ impl<'a> ConsoleBuilder<'a> {
             .map(|fd| {
                 port_io::output_to_raw_fd_dup(fd.as_raw_fd()).map_err(|e| {
                     log::error!("dup output fd: {e}");
-                    VmmError::BadFd()
+                    VmmError::BadFd
                 })
             })
             .transpose()?;
@@ -1022,7 +1022,7 @@ impl<'a> ConsoleBuilder<'a> {
                 let raw_fd = fd.as_raw_fd();
                 Some(port_io::input_to_raw_fd_dup(raw_fd).map_err(|e| {
                     log::error!("dup input fd: {e}");
-                    VmmError::BadFd()
+                    VmmError::BadFd
                 })?)
             } else {
                 None
@@ -1036,7 +1036,7 @@ impl<'a> ConsoleBuilder<'a> {
                 let raw_fd = fd.as_raw_fd();
                 Some(port_io::output_to_raw_fd_dup(raw_fd).map_err(|e| {
                     log::error!("dup output fd: {e}");
-                    VmmError::BadFd()
+                    VmmError::BadFd
                 })?)
             } else {
                 Some(port_io::output_to_log_as_err())
@@ -1057,7 +1057,7 @@ impl<'a> ConsoleBuilder<'a> {
                 self.tty_fds.push(static_fd);
                 Some(port_io::term_fd(raw_fd).map_err(|e| {
                     log::error!("term fd: {e}");
-                    VmmError::BadFd()
+                    VmmError::BadFd
                 })?)
             } else {
                 Some(port_io::term_fixed_size(0, 0))
@@ -1117,7 +1117,7 @@ impl<'a> ConsoleBuilder<'a> {
             .map(|fd| {
                 port_io::input_to_handle_dup(fd.as_raw_handle()).map_err(|e| {
                     log::error!("dup input fd: {e}");
-                    VmmError::BadFd()
+                    VmmError::BadFd
                 })
             })
             .transpose()?;
@@ -1125,7 +1125,7 @@ impl<'a> ConsoleBuilder<'a> {
             .map(|fd| {
                 port_io::output_to_handle_dup(fd.as_raw_handle()).map_err(|e| {
                     log::error!("dup output fd: {e}");
-                    VmmError::BadFd()
+                    VmmError::BadFd
                 })
             })
             .transpose()?;
@@ -1164,7 +1164,7 @@ impl<'a> ConsoleBuilder<'a> {
                 Some(
                     port_io::input_to_handle_dup(fd.as_raw_handle()).map_err(|e| {
                         log::error!("dup input fd: {e}");
-                        VmmError::BadFd()
+                        VmmError::BadFd
                     })?,
                 )
             } else {
@@ -1179,7 +1179,7 @@ impl<'a> ConsoleBuilder<'a> {
                 Some(
                     port_io::output_to_handle_dup(fd.as_raw_handle()).map_err(|e| {
                         log::error!("dup output fd: {e}");
-                        VmmError::BadFd()
+                        VmmError::BadFd
                     })?,
                 )
             } else {
@@ -1193,7 +1193,7 @@ impl<'a> ConsoleBuilder<'a> {
             if let Some(tfd) = term_handle {
                 Some(port_io::term_handle(tfd.as_raw_handle()).map_err(|e| {
                     log::error!("term fd: {e}");
-                    VmmError::BadFd()
+                    VmmError::BadFd
                 })?)
             } else {
                 Some(port_io::term_fixed_size(0, 0))
@@ -1258,11 +1258,11 @@ impl<'a> ConsoleBuilder<'a> {
 
         let input = Some(port_io::input_to_raw_fd_dup(raw_fd).map_err(|e| {
             log::error!("dup input fd: {e}");
-            VmmError::BadFd()
+            VmmError::BadFd
         })?);
         let output = Some(port_io::output_to_raw_fd_dup(raw_fd).map_err(|e| {
             log::error!("dup output fd: {e}");
-            VmmError::BadFd()
+            VmmError::BadFd
         })?);
 
         let is_term = tty_fd.is_terminal();
@@ -1270,7 +1270,7 @@ impl<'a> ConsoleBuilder<'a> {
         {
             Some(port_io::term_fd(raw_fd).map_err(|e| {
                 log::error!("term fd: {e}");
-                VmmError::BadFd()
+                VmmError::BadFd
             })?)
         } else {
             None
@@ -1305,11 +1305,11 @@ impl<'a> ConsoleBuilder<'a> {
 
         let input = Some(port_io::input_to_handle_dup(handle).map_err(|e| {
             log::error!("dup input fd: {e}");
-            VmmError::BadFd()
+            VmmError::BadFd
         })?);
         let output = Some(port_io::output_to_handle_dup(handle).map_err(|e| {
             log::error!("dup output fd: {e}");
-            VmmError::BadFd()
+            VmmError::BadFd
         })?);
 
         let is_term = tty_fd.is_terminal();
@@ -1317,7 +1317,7 @@ impl<'a> ConsoleBuilder<'a> {
         {
             Some(port_io::term_handle(handle).map_err(|e| {
                 log::error!("term fd: {e}");
-                VmmError::BadFd()
+                VmmError::BadFd
             })?)
         } else {
             None
@@ -1538,7 +1538,7 @@ impl VsockDevice {
     /// preserve native guest UNIX sockets while enabling Internet networking.
     pub fn new(cid: u64, tsi_features: TsiFlags) -> Result<Self, VmmError> {
         if cfg!(target_os = "macos") && tsi_features.contains(TsiFlags::HIJACK_UNIX) {
-            return Err(VmmError::FeatureDisabled());
+            return Err(VmmError::FeatureDisabled);
         }
 
         let tsi_flags = devices::virtio::TsiFlags::from_bits_truncate(tsi_features.bits());
@@ -1556,9 +1556,9 @@ impl VsockDevice {
     // TODO: accept proper typed params once ffier supports something like
     // an array of by-value FFI-transparent structs (or tuples?)
     pub fn add_port_forward(&mut self, mapping: &str) -> Result<(), VmmError> {
-        let (guest, host) = mapping.split_once(':').ok_or(VmmError::InvalidParam())?;
-        let g = guest.parse::<u16>().map_err(|_| VmmError::InvalidParam())?;
-        let h = host.parse::<u16>().map_err(|_| VmmError::InvalidParam())?;
+        let (guest, host) = mapping.split_once(':').ok_or(VmmError::InvalidParam)?;
+        let g = guest.parse::<u16>().map_err(|_| VmmError::InvalidParam)?;
+        let h = host.parse::<u16>().map_err(|_| VmmError::InvalidParam)?;
         self.host_port_map.insert(g, h);
         Ok(())
     }
@@ -1778,7 +1778,7 @@ impl NetDevice {
     ) -> Result<Self, VmmError> {
         use devices::virtio::net::device::VirtioNetBackend;
         if flags.contains(NetFlags::VNET_HDR | NetFlags::VFKIT) {
-            return Err(VmmError::InvalidParam());
+            return Err(VmmError::InvalidParam);
         }
         Self::new_inner(
             id,
@@ -1832,7 +1832,7 @@ impl NetDevice {
     ) -> Result<Self, VmmError> {
         use devices::virtio::net::device::VirtioNetBackend;
         if flags.contains(NetFlags::VNET_HDR) {
-            return Err(VmmError::InvalidParam());
+            return Err(VmmError::InvalidParam);
         }
         Self::new_inner(
             id,
@@ -1857,7 +1857,7 @@ impl NetDevice {
     ) -> Result<Self, VmmError> {
         use devices::virtio::net::device::VirtioNetBackend;
         if flags.contains(NetFlags::VNET_HDR) {
-            return Err(VmmError::InvalidParam());
+            return Err(VmmError::InvalidParam);
         }
         Self::new_inner(
             id,
@@ -1884,7 +1884,7 @@ impl NetDevice {
         #[cfg(not(target_os = "linux"))]
         {
             let _ = (id, tap_name, mac, features);
-            Err(VmmError::FeatureDisabled())
+            Err(VmmError::FeatureDisabled)
         }
     }
 }
@@ -1938,7 +1938,7 @@ impl NetDevice {
         mac: &[u8],
         features: u32,
     ) -> Result<Self, VmmError> {
-        let mac: [u8; 6] = mac.try_into().map_err(|_| VmmError::InvalidParam())?;
+        let mac: [u8; 6] = mac.try_into().map_err(|_| VmmError::InvalidParam)?;
         let net = devices::virtio::Net::new(id.to_string(), backend, mac, features)
             .map_err(|e| VmmError::Internal(format!("net: {e:?}")))?;
         Ok(Self {
@@ -2022,10 +2022,10 @@ impl DisplayInfoBuilder {
         };
         let mfr = manufacturer.as_bytes();
         if mfr.len() != 3 || !mfr.iter().all(u8::is_ascii_uppercase) {
-            return Err(VmmError::InvalidParam());
+            return Err(VmmError::InvalidParam);
         }
         if display_name.is_empty() || display_name.len() > 13 {
-            return Err(VmmError::InvalidParam());
+            return Err(VmmError::InvalidParam);
         }
         params.manufacturer = [mfr[0], mfr[1], mfr[2]];
         params.display_name = display_name.to_string();
@@ -2062,12 +2062,12 @@ impl DisplayBackend {
         vtable_size: usize,
     ) -> Result<Self, VmmError> {
         if vtable_size < std::mem::size_of::<krun_display::DisplayBackend>() {
-            return Err(VmmError::InvalidParam());
+            return Err(VmmError::InvalidParam);
         }
         let backend: krun_display::DisplayBackend =
             unsafe { std::ptr::read_unaligned(vtable as *const krun_display::DisplayBackend) };
         if !backend.verify() {
-            return Err(VmmError::InvalidParam());
+            return Err(VmmError::InvalidParam);
         }
         Ok(Self {
             inner: backend,
@@ -2146,12 +2146,12 @@ impl GpuDevice {
         let has_virglrenderer = capsets.intersects(virglrenderer);
         let has_gfxstream = capsets.intersects(gfxstream);
         if !GpuCapset::all().contains(capsets) || (has_gfxstream && has_virglrenderer) {
-            return Err(VmmError::InvalidParam());
+            return Err(VmmError::InvalidParam);
         }
         if (has_virglrenderer && !cfg!(feature = "gpu-virglrenderer"))
             || (has_gfxstream && !cfg!(feature = "gpu-gfxstream"))
         {
-            return Err(VmmError::FeatureDisabled());
+            return Err(VmmError::FeatureDisabled);
         }
 
         Ok(Self {
@@ -2213,7 +2213,7 @@ impl GpuDevice {
     ) -> Result<(), VmmError> {
         self.backend_config
             .set_cross_domain_channel_path(channel, path.map(PathBuf::from))
-            .map_err(|_| VmmError::InvalidParam())
+            .map_err(|_| VmmError::InvalidParam)
     }
 
     /// Discover one Wayland, X11, or PipeWire socket from the host environment.
@@ -2229,7 +2229,7 @@ impl GpuDevice {
                 GpuError::CrossDomainPathUnavailable => {
                     VmmError::MissingConfig(format!("{channel:?} host socket path"))
                 }
-                _ => VmmError::InvalidParam(),
+                _ => VmmError::InvalidParam,
             })
     }
 
@@ -2239,7 +2239,7 @@ impl GpuDevice {
     pub fn set_drm_render_node(&mut self, path: Option<&str>) -> Result<(), VmmError> {
         self.backend_config
             .set_drm_render_node(path.map(PathBuf::from))
-            .map_err(|_| VmmError::InvalidParam())
+            .map_err(|_| VmmError::InvalidParam)
     }
 }
 
@@ -2440,15 +2440,15 @@ fn resolve_parent_dirs<'a, 'b>(
     let mut current = entries;
     for component in parents {
         if component.is_empty() {
-            return Err(VmmError::InvalidParam());
+            return Err(VmmError::InvalidParam);
         }
         let dir = current
             .iter_mut()
             .find(|e| e.name.as_c_str().to_bytes() == component.as_bytes())
-            .ok_or_else(VmmError::InvalidParam)?;
+            .ok_or(VmmError::InvalidParam)?;
         match &mut dir.entry.content {
             VirtualEntryContent::Dir { children } => current = children,
-            _ => return Err(VmmError::InvalidParam()),
+            _ => return Err(VmmError::InvalidParam),
         }
     }
     Ok(current)
@@ -2480,7 +2480,7 @@ mod tests {
         ] {
             let result = VsockDevice::new(3, flags);
             if cfg!(target_os = "macos") {
-                assert!(matches!(result, Err(VmmError::FeatureDisabled())));
+                assert!(matches!(result, Err(VmmError::FeatureDisabled)));
             } else {
                 assert!(result.is_ok(), "flags={flags:?}");
             }
@@ -2525,10 +2525,10 @@ mod net_flags_tests {
         let (fd, _peer) = UnixStream::pair().unwrap();
         let res =
             NetDevice::new_unixstream_fd("net0", OwnedFd::from(fd), &MAC, 0, NetFlags::VNET_HDR);
-        assert!(matches!(res, Err(VmmError::InvalidParam())));
+        assert!(matches!(res, Err(VmmError::InvalidParam)));
         let res =
             NetDevice::new_unixstream_path("net0", "/nonexistent", &MAC, 0, NetFlags::VNET_HDR);
-        assert!(matches!(res, Err(VmmError::InvalidParam())));
+        assert!(matches!(res, Err(VmmError::InvalidParam)));
     }
 
     #[test]
@@ -2540,7 +2540,7 @@ mod net_flags_tests {
             0,
             NetFlags::VNET_HDR | NetFlags::VFKIT,
         );
-        assert!(matches!(res, Err(VmmError::InvalidParam())));
+        assert!(matches!(res, Err(VmmError::InvalidParam)));
     }
 
     #[test]
