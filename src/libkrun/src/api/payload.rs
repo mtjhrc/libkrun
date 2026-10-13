@@ -87,7 +87,7 @@ impl Payload {
         {
             let _ = tee_config_path;
             let _ = firmware_path;
-            Err(VmmError::FeatureDisabled())
+            Err(VmmError::FeatureDisabled)
         }
     }
 
@@ -104,7 +104,7 @@ impl Payload {
             let size = std::fs::metadata(&path)
                 .map_err(|e| {
                     log::error!("can't read initramfs metadata {path:?}: {e:?}");
-                    VmmError::FileNotFound()
+                    VmmError::FileNotFound
                 })?
                 .len();
             (Some(path), size)
