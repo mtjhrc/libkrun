@@ -18,7 +18,7 @@
       "type_tag": 16777244,
       "lifetime_params": [
         {
-          "name": "a",
+          "name": "vmm",
           "variance": "invariant"
         }
       ]
@@ -83,7 +83,7 @@
       "type_tag": 16777221,
       "lifetime_params": [
         {
-          "name": "a",
+          "name": "vmm",
           "variance": "covariant"
         }
       ]
@@ -97,7 +97,7 @@
       "type_tag": 16777220,
       "lifetime_params": [
         {
-          "name": "a",
+          "name": "vmm",
           "variance": "covariant"
         }
       ]
@@ -118,7 +118,7 @@
       "type_tag": 16777242,
       "lifetime_params": [
         {
-          "name": "a",
+          "name": "vmm",
           "variance": "invariant"
         }
       ]
@@ -203,7 +203,7 @@
       "type_tag": 16777219,
       "lifetime_params": [
         {
-          "name": "a",
+          "name": "vmm",
           "variance": "covariant"
         }
       ]
@@ -217,7 +217,7 @@
       "type_tag": 16777222,
       "lifetime_params": [
         {
-          "name": "a",
+          "name": "vmm",
           "variance": "covariant"
         }
       ]
@@ -334,7 +334,7 @@
       "type_tag": 16777218,
       "lifetime_params": [
         {
-          "name": "a",
+          "name": "vmm",
           "variance": "invariant"
         }
       ]
@@ -387,7 +387,7 @@
       "type_tag": 16777241,
       "lifetime_params": [
         {
-          "name": "a",
+          "name": "vmm",
           "variance": "invariant"
         }
       ]
@@ -486,7 +486,7 @@
       "type_tag": 16777227,
       "lifetime_params": [
         {
-          "name": "a",
+          "name": "vmm",
           "variance": "covariant"
         }
       ]
@@ -500,7 +500,7 @@
       "type_tag": 16777226,
       "lifetime_params": [
         {
-          "name": "a",
+          "name": "vmm",
           "variance": "invariant"
         }
       ]
@@ -615,7 +615,7 @@
             "return_kind": "value",
             "type": "MmioDeviceManager",
             "type_args": [
-              "a"
+              "vmm"
             ]
           },
           "ffi_name": "krun_mmio_device_manager_new"
@@ -638,7 +638,7 @@
             "return_kind": "value",
             "type": "PciDeviceManager",
             "type_args": [
-              "a"
+              "vmm"
             ]
           },
           "ffi_name": "krun_pci_device_manager_new"
@@ -705,7 +705,7 @@
             "ok": {
               "type": "FsDevice",
               "type_args": [
-                "a"
+                "vmm"
               ]
             },
             "err_type": "VmmError",
@@ -738,7 +738,7 @@
             "ok": {
               "type": "FsDevice",
               "type_args": [
-                "a"
+                "vmm"
               ]
             },
             "err_type": "VmmError",
@@ -769,7 +769,7 @@
             "ok": {
               "type": "FsDevice",
               "type_args": [
-                "a"
+                "vmm"
               ]
             },
             "err_type": "VmmError",
@@ -792,7 +792,7 @@
               "param_kind": "regular",
               "type": "FsOverlay",
               "type_args": [
-                "a"
+                "vmm"
               ]
             }
           ],
@@ -987,7 +987,7 @@
             "return_kind": "value",
             "type": "ConsoleBuilder",
             "type_args": [
-              "a"
+              "vmm"
             ]
           },
           "ffi_name": "krun_console_device_builder"
@@ -1030,7 +1030,7 @@
               "param_kind": "regular",
               "type": "BorrowedFd",
               "type_args": [
-                "a"
+                "vmm"
               ]
             }
           ],
@@ -1072,7 +1072,7 @@
               "param_kind": "regular",
               "type": "BorrowedFd",
               "type_args": [
-                "a"
+                "vmm"
               ],
               "optional": true
             },
@@ -1081,7 +1081,7 @@
               "param_kind": "regular",
               "type": "BorrowedFd",
               "type_args": [
-                "a"
+                "vmm"
               ],
               "optional": true
             },
@@ -1118,7 +1118,7 @@
             "ok": {
               "type": "ConsoleDevice",
               "type_args": [
-                "a"
+                "vmm"
               ]
             },
             "err_type": "VmmError",
@@ -1150,7 +1150,7 @@
               "param_kind": "regular",
               "type": "BorrowedFd",
               "type_args": [
-                "a"
+                "vmm"
               ],
               "optional": true
             },
@@ -1159,7 +1159,7 @@
               "param_kind": "regular",
               "type": "BorrowedFd",
               "type_args": [
-                "a"
+                "vmm"
               ],
               "optional": true
             },
@@ -1168,7 +1168,7 @@
               "param_kind": "regular",
               "type": "BorrowedFd",
               "type_args": [
-                "a"
+                "vmm"
               ],
               "optional": true
             }
@@ -1199,7 +1199,7 @@
               "param_kind": "regular",
               "type": "BorrowedHandle",
               "type_args": [
-                "a"
+                "vmm"
               ]
             }
           ],
@@ -1241,7 +1241,7 @@
               "param_kind": "regular",
               "type": "BorrowedHandle",
               "type_args": [
-                "a"
+                "vmm"
               ],
               "optional": true
             },
@@ -1250,7 +1250,7 @@
               "param_kind": "regular",
               "type": "BorrowedHandle",
               "type_args": [
-                "a"
+                "vmm"
               ],
               "optional": true
             },
@@ -1284,7 +1284,7 @@
               "param_kind": "regular",
               "type": "BorrowedHandle",
               "type_args": [
-                "a"
+                "vmm"
               ],
               "optional": true
             },
@@ -1293,7 +1293,7 @@
               "param_kind": "regular",
               "type": "BorrowedHandle",
               "type_args": [
-                "a"
+                "vmm"
               ],
               "optional": true
             },
@@ -1302,7 +1302,7 @@
               "param_kind": "regular",
               "type": "BorrowedHandle",
               "type_args": [
-                "a"
+                "vmm"
               ],
               "optional": true
             }
@@ -1336,7 +1336,7 @@
             "return_kind": "value",
             "type": "FsOverlay",
             "type_args": [
-              "a"
+              "vmm"
             ]
           },
           "ffi_name": "krun_fs_overlay_new"
@@ -1392,7 +1392,7 @@
               "param_kind": "regular",
               "type": "[u8]",
               "ref_kind": "shared",
-              "ref_lifetime": "a"
+              "ref_lifetime": "vmm"
             },
             {
               "name": "mode",
@@ -1782,7 +1782,7 @@
             "return_kind": "value",
             "type": "VmmBuilder",
             "type_args": [
-              "a"
+              "vmm"
             ]
           },
           "ffi_name": "krun_vmm_builder_new"
@@ -1857,7 +1857,7 @@
               "param_kind": "impl_trait",
               "trait_name": "DeviceManager",
               "type_args": [
-                "a"
+                "vmm"
               ]
             }
           ],
@@ -1903,7 +1903,7 @@
               "param_kind": "regular",
               "type": "BorrowedFd",
               "type_args": [
-                "a"
+                "vmm"
               ],
               "optional": true
             },
@@ -1912,7 +1912,7 @@
               "param_kind": "regular",
               "type": "BorrowedFd",
               "type_args": [
-                "a"
+                "vmm"
               ],
               "optional": true
             }
@@ -1949,7 +1949,7 @@
               "param_kind": "regular",
               "type": "BorrowedHandle",
               "type_args": [
-                "a"
+                "vmm"
               ],
               "optional": true
             },
@@ -1958,7 +1958,7 @@
               "param_kind": "regular",
               "type": "BorrowedHandle",
               "type_args": [
-                "a"
+                "vmm"
               ],
               "optional": true
             }
@@ -2170,7 +2170,7 @@
             "ok": {
               "type": "Vmm",
               "type_args": [
-                "a"
+                "vmm"
               ]
             },
             "err_type": "VmmError",
@@ -4383,7 +4383,7 @@
               "param_kind": "impl_trait",
               "trait_name": "AttachDevice",
               "type_args": [
-                "a"
+                "vmm"
               ]
             }
           ],
@@ -4754,13 +4754,13 @@
       "trait_name": "DeviceManager",
       "struct_name": "MmioDeviceManager",
       "lifetimes": [
-        "a"
+        "vmm"
       ],
       "trait_lifetime_args": [
-        "a"
+        "vmm"
       ],
       "struct_lifetime_args": [
-        "a"
+        "vmm"
       ],
       "methods": [
         {
@@ -4772,7 +4772,7 @@
               "param_kind": "impl_trait",
               "trait_name": "AttachDevice",
               "type_args": [
-                "a"
+                "vmm"
               ]
             }
           ],
@@ -4787,13 +4787,13 @@
       "trait_name": "DeviceManager",
       "struct_name": "PciDeviceManager",
       "lifetimes": [
-        "a"
+        "vmm"
       ],
       "trait_lifetime_args": [
-        "a"
+        "vmm"
       ],
       "struct_lifetime_args": [
-        "a"
+        "vmm"
       ],
       "methods": [
         {
@@ -4805,7 +4805,7 @@
               "param_kind": "impl_trait",
               "trait_name": "AttachDevice",
               "type_args": [
-                "a"
+                "vmm"
               ]
             }
           ],
@@ -4842,10 +4842,10 @@
       "trait_name": "AttachDevice",
       "struct_name": "RtcDevice",
       "lifetimes": [
-        "a"
+        "vmm"
       ],
       "trait_lifetime_args": [
-        "a"
+        "vmm"
       ],
       "methods": [],
       "cfg": {
@@ -4857,13 +4857,13 @@
       "trait_name": "AttachDevice",
       "struct_name": "FsDevice",
       "lifetimes": [
-        "a"
+        "vmm"
       ],
       "trait_lifetime_args": [
-        "a"
+        "vmm"
       ],
       "struct_lifetime_args": [
-        "a"
+        "vmm"
       ],
       "methods": [],
       "cfg": {
@@ -4887,13 +4887,13 @@
       "trait_name": "AttachDevice",
       "struct_name": "ConsoleDevice",
       "lifetimes": [
-        "a"
+        "vmm"
       ],
       "trait_lifetime_args": [
-        "a"
+        "vmm"
       ],
       "struct_lifetime_args": [
-        "a"
+        "vmm"
       ],
       "methods": []
     },
@@ -4901,10 +4901,10 @@
       "trait_name": "AttachDevice",
       "struct_name": "BlockDevice",
       "lifetimes": [
-        "a"
+        "vmm"
       ],
       "trait_lifetime_args": [
-        "a"
+        "vmm"
       ],
       "methods": [],
       "cfg": {
@@ -4916,10 +4916,10 @@
       "trait_name": "AttachDevice",
       "struct_name": "NetDevice",
       "lifetimes": [
-        "a"
+        "vmm"
       ],
       "trait_lifetime_args": [
-        "a"
+        "vmm"
       ],
       "methods": [],
       "cfg": {
@@ -4931,10 +4931,10 @@
       "trait_name": "AttachDevice",
       "struct_name": "GpuDevice",
       "lifetimes": [
-        "a"
+        "vmm"
       ],
       "trait_lifetime_args": [
-        "a"
+        "vmm"
       ],
       "methods": [],
       "cfg": {
@@ -4946,10 +4946,10 @@
       "trait_name": "AttachDevice",
       "struct_name": "InputDevice",
       "lifetimes": [
-        "a"
+        "vmm"
       ],
       "trait_lifetime_args": [
-        "a"
+        "vmm"
       ],
       "methods": [],
       "cfg": {
@@ -4961,10 +4961,10 @@
       "trait_name": "AttachDevice",
       "struct_name": "VhostUserDevice",
       "lifetimes": [
-        "a"
+        "vmm"
       ],
       "trait_lifetime_args": [
-        "a"
+        "vmm"
       ],
       "methods": [],
       "cfg": {
@@ -4985,10 +4985,10 @@
       "trait_name": "AttachDevice",
       "struct_name": "BalloonDevice",
       "lifetimes": [
-        "a"
+        "vmm"
       ],
       "trait_lifetime_args": [
-        "a"
+        "vmm"
       ],
       "methods": [],
       "cfg": {
@@ -5003,10 +5003,10 @@
       "trait_name": "AttachDevice",
       "struct_name": "RngDevice",
       "lifetimes": [
-        "a"
+        "vmm"
       ],
       "trait_lifetime_args": [
-        "a"
+        "vmm"
       ],
       "methods": [],
       "cfg": {
@@ -5021,10 +5021,10 @@
       "trait_name": "AttachDevice",
       "struct_name": "VsockDevice",
       "lifetimes": [
-        "a"
+        "vmm"
       ],
       "trait_lifetime_args": [
-        "a"
+        "vmm"
       ],
       "methods": []
     },

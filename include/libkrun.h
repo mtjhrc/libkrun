@@ -616,8 +616,8 @@ typedef void (*krun_vmm_builder_payload_fn)(KrunVmmBuilder* handle, KrunPayload 
  *
  * PCI devices require ACPI to be enabled with [`VmmBuilder::acpi`].
  */
-void krun_vmm_builder_devices(KrunVmmBuilder* handle, KrunDeviceManager devices /* owned callback; valid until release; Send; trait arguments: 'a */);
-typedef void (*krun_vmm_builder_devices_fn)(KrunVmmBuilder* handle, KrunDeviceManager devices /* owned callback; valid until release; Send; trait arguments: 'a */);
+void krun_vmm_builder_devices(KrunVmmBuilder* handle, KrunDeviceManager devices /* owned callback; valid until release; Send; trait arguments: 'vmm */);
+typedef void (*krun_vmm_builder_devices_fn)(KrunVmmBuilder* handle, KrunDeviceManager devices /* owned callback; valid until release; Send; trait arguments: 'vmm */);
 void krun_vmm_builder_set_kernel_console(KrunVmmBuilder* handle, KrunStr console);
 typedef void (*krun_vmm_builder_set_kernel_console_fn)(KrunVmmBuilder* handle, KrunStr console);
 #if !(defined(_WIN32))
@@ -1087,8 +1087,8 @@ typedef void (*krun_input_device_destroy_fn)(KrunInputDevice handle);
 /* DeviceManager (dispatch) ------------------------------------------ */
 
 /** Add a device to this manager, preserving the order devices are added. */
-void krun_device_manager_add(KrunDeviceManager handle, KrunAttachDevice device /* owned callback; valid until release; Send; trait arguments: 'a */);
-typedef void (*krun_device_manager_add_fn)(KrunDeviceManager handle, KrunAttachDevice device /* owned callback; valid until release; Send; trait arguments: 'a */);
+void krun_device_manager_add(KrunDeviceManager handle, KrunAttachDevice device /* owned callback; valid until release; Send; trait arguments: 'vmm */);
+typedef void (*krun_device_manager_add_fn)(KrunDeviceManager handle, KrunAttachDevice device /* owned callback; valid until release; Send; trait arguments: 'vmm */);
 void krun_device_manager_destroy(KrunDeviceManager handle);
 typedef void (*krun_device_manager_destroy_fn)(KrunDeviceManager handle);
 
@@ -1205,11 +1205,11 @@ uint64_t krun_error_result(KrunError handle);
 typedef uint64_t (*krun_error_result_fn)(KrunError handle);
 void krun_error_destroy(KrunError handle);
 typedef void (*krun_error_destroy_fn)(KrunError handle);
-void krun_mmio_device_manager_add(KrunMmioDeviceManager handle, KrunAttachDevice device /* owned callback; valid until release; Send; trait arguments: 'a */);
-typedef void (*krun_mmio_device_manager_add_fn)(KrunMmioDeviceManager handle, KrunAttachDevice device /* owned callback; valid until release; Send; trait arguments: 'a */);
+void krun_mmio_device_manager_add(KrunMmioDeviceManager handle, KrunAttachDevice device /* owned callback; valid until release; Send; trait arguments: 'vmm */);
+typedef void (*krun_mmio_device_manager_add_fn)(KrunMmioDeviceManager handle, KrunAttachDevice device /* owned callback; valid until release; Send; trait arguments: 'vmm */);
 #if ((defined(__x86_64__) || defined(_M_X64)) && ((defined(__linux__) && !defined(__ANDROID__)) || defined(_WIN32)))
-void krun_pci_device_manager_add(KrunPciDeviceManager handle, KrunAttachDevice device /* owned callback; valid until release; Send; trait arguments: 'a */);
-typedef void (*krun_pci_device_manager_add_fn)(KrunPciDeviceManager handle, KrunAttachDevice device /* owned callback; valid until release; Send; trait arguments: 'a */);
+void krun_pci_device_manager_add(KrunPciDeviceManager handle, KrunAttachDevice device /* owned callback; valid until release; Send; trait arguments: 'vmm */);
+typedef void (*krun_pci_device_manager_add_fn)(KrunPciDeviceManager handle, KrunAttachDevice device /* owned callback; valid until release; Send; trait arguments: 'vmm */);
 #endif
 #if (defined(__linux__) && !defined(__ANDROID__))
 #endif
