@@ -24,12 +24,19 @@ use super::device_builders::DeviceManager;
 use super::error::VmmError;
 use super::payload::Payload;
 
+/// Builder for a VM.
+///
+/// `'vmm` is the VM's runtime lifetime. Every borrowed resource passed to the
+/// builder, its device managers and its devices — file descriptors, virtual
+/// overlay data, input and display backends — must stay valid for all of
+/// `'vmm`. The built [`Vmm`] keeps the same parameter, so it cannot outlive
+/// anything it borrowed.
 #[derive(Default)]
-pub struct VmmBuilder<'a> {
+pub struct VmmBuilder<'vmm> {
     vcpus: Option<u8>,
     ram_mib: Option<u32>,
     payload: Option<Payload>,
-    device_manager: Option<Box<dyn DeviceManager<'a> + 'a>>,
+    device_manager: Option<Box<dyn DeviceManager<'vmm> + 'vmm>>,
     serial_consoles: Vec<SerialConsoleConfig>,
     kernel_console: Option<String>,
     nested_virt: bool,
@@ -42,8 +49,8 @@ pub struct VmmBuilder<'a> {
     shutdown_support: bool,
 }
 
-#[cfg_attr(feature = "ffi", ffier::export(invariant('a)))]
-impl<'a> VmmBuilder<'a> {
+#[cfg_attr(feature = "ffi", ffier::export(invariant('vmm)))]
+impl<'vmm> VmmBuilder<'vmm> {
     pub fn new() -> Self {
         Self::default()
     }
@@ -72,7 +79,7 @@ impl<'a> VmmBuilder<'a> {
     /// Add devices using their manager's transport.
     ///
     /// PCI devices require ACPI to be enabled with [`VmmBuilder::acpi`].
-    pub fn devices(mut self, devices: impl DeviceManager<'a>) -> Self {
+    pub fn devices(mut self, devices: impl DeviceManager<'vmm>) -> Self {
         self.device_manager = Some(Box::new(devices));
         self
     }
@@ -93,8 +100,8 @@ impl<'a> VmmBuilder<'a> {
     #[cfg(not(target_os = "windows"))]
     pub fn add_serial_console(
         mut self,
-        input_fd: Option<BorrowedFd<'a>>,
-        output_fd: Option<BorrowedFd<'a>>,
+        input_fd: Option<BorrowedFd<'vmm>>,
+        output_fd: Option<BorrowedFd<'vmm>>,
     ) -> Result<Self, VmmError> {
         let in_fd = input_fd.map_or(-1, |fd| fd.as_raw_fd());
         let out_fd = output_fd.map_or(-1, |fd| fd.as_raw_fd());
@@ -112,8 +119,8 @@ impl<'a> VmmBuilder<'a> {
     #[cfg(target_os = "windows")]
     pub fn add_serial_console(
         mut self,
-        input_handle: Option<BorrowedHandle<'a>>,
-        output_handle: Option<BorrowedHandle<'a>>,
+        input_handle: Option<BorrowedHandle<'vmm>>,
+        output_handle: Option<BorrowedHandle<'vmm>>,
     ) -> Result<Self, VmmError> {
         self.serial_consoles.push(SerialConsoleConfig {
             input_handle: input_handle
@@ -205,7 +212,7 @@ impl<'a> VmmBuilder<'a> {
         self
     }
 
-    pub fn build(self) -> Result<Vmm<'a>, VmmError> {
+    pub fn build(self) -> Result<Vmm<'vmm>, VmmError> {
         build_vm(self).inspect_err(|e| log::error!("{e}"))
     }
 }
@@ -226,9 +233,13 @@ enum VmmInner {
     Nitro(aws_nitro::enclave::NitroEnclave),
 }
 
-pub struct Vmm<'a> {
+/// A built VM.
+///
+/// `'vmm` is the VM's runtime lifetime: everything the VM borrowed from the
+/// host at build time stays borrowed for as long as the VM exists.
+pub struct Vmm<'vmm> {
     inner: VmmInner,
-    _lifetime: PhantomData<&'a ()>,
+    _lifetime: PhantomData<&'vmm ()>,
 }
 
 /// Handle to the inner VMM, usable from another thread while the
@@ -324,8 +335,8 @@ impl VmmHandle {
     }
 }
 
-#[cfg_attr(feature = "ffi", ffier::export(covariant('a)))]
-impl<'a> Vmm<'a> {
+#[cfg_attr(feature = "ffi", ffier::export(covariant('vmm)))]
+impl<'vmm> Vmm<'vmm> {
     /// Obtain a thread-safe handle to the inner VMM.
     ///
     /// Must be called before [`run`](Self::run) which consumes `self`.
