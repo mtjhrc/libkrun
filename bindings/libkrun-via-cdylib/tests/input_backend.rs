@@ -1,9 +1,9 @@
 #![cfg(unix)]
 
-use ffier::{FFIER_RESULT_SUCCESS, FfierMutBytes, FfierResult};
+use ffier::{FFIER_RESULT_SUCCESS, FfierMutBytes, FfierResult, IntoC};
 use libkrun_via_cdylib::{
-    self as krun, FfiType, InputAbsInfo, InputBackendError, InputDevice, InputDeviceIds,
-    InputEvent, InputEventsImpl, InputQueryConfig,
+    self as krun, InputAbsInfo, InputBackendError, InputDevice, InputDeviceIds, InputEvent,
+    InputEventsImpl, InputQueryConfig,
 };
 use libloading::os::unix::{Library, RTLD_GLOBAL, RTLD_NOW};
 use std::ffi::c_void;
@@ -115,7 +115,7 @@ fn generated_callbacks_cross_the_native_input_abi() {
     type NextEvent = unsafe extern "C" fn(
         *mut c_void,
         *mut bool,
-        *mut <InputEvent as FfiType>::CRepr,
+        *mut krun::__FfierCRepr<InputEvent>,
         *mut *mut c_void,
     ) -> FfierResult;
     let query_name =
@@ -144,7 +144,7 @@ fn generated_callbacks_cross_the_native_input_abi() {
     let status = unsafe {
         query_name(
             config.as_raw(),
-            buffer.as_mut_slice().into_c(),
+            ffier::IntoC::<krun::__FfierLocalToken>::into_c(buffer.as_mut_slice()),
             &mut length,
             &mut error,
         )

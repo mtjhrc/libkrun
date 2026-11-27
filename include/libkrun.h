@@ -119,31 +119,6 @@ typedef struct {
     ((KrunVtableHandle){ .type_tag = (tag), .metadata = 0, \
       .vtable_ptr = (vtable), .user_data = (self_data) })
 
-/**
- * Opaque 16-byte handle entry in an object array.
- * Do not access fields directly — pass &entry to typed methods.
- * Do NOT pass individual entries to destroy.
- */
-typedef struct {
-    uint32_t _tag;
-    uint32_t _meta;
-    const void* _ptr;
-} KrunObjectArrayEntry;
-
-/**
- * Contiguous array of borrowed handles.
- * Returned by methods that produce slices of handles.
- * Individual elements must NOT be passed to destroy —
- * call free_object_array() to free the entire array.
- */
-typedef struct {
-    const KrunObjectArrayEntry* items;
-    size_t len;
-} KrunObjectArray;
-
-#define KRUN_OBJECT_ARRAY_GET(arr, i) \
-    (assert((size_t)(i) < (arr).len), (KrunObject)(void*)&(arr).items[(i)])
-
 #endif /* KRUN_PRIMITIVES_DEFINED */
 
 /**
@@ -163,10 +138,6 @@ typedef void* (*krun_vtable_handle_new_fn)(uint32_t type_tag, const void* vtable
 /* Free an owned string returned by the library */
 void krun_str_free(KrunStr s);
 typedef void (*krun_str_free_fn)(KrunStr s);
-
-/* Free an object array returned by the library */
-void krun_free_object_array(KrunObjectArray a);
-typedef void (*krun_free_object_array_fn)(KrunObjectArray a);
 
 /* Fixed-layout value structs */
 typedef struct {
@@ -699,8 +670,8 @@ typedef void (*krun_vmm_builder_add_smbios_oem_string_fn)(KrunVmmBuilder* handle
  */
 void krun_vmm_builder_shutdown_support(KrunVmmBuilder* handle, bool enabled);
 typedef void (*krun_vmm_builder_shutdown_support_fn)(KrunVmmBuilder* handle, bool enabled);
-KrunVmm krun_vmm_builder_build(KrunVmmBuilder* handle, KrunError* err_out);
-typedef KrunVmm (*krun_vmm_builder_build_fn)(KrunVmmBuilder* handle, KrunError* err_out);
+KrunVmm krun_vmm_builder_build(KrunVmmBuilder handle, KrunError* err_out);
+typedef KrunVmm (*krun_vmm_builder_build_fn)(KrunVmmBuilder handle, KrunError* err_out);
 void krun_vmm_builder_destroy(KrunVmmBuilder handle);
 typedef void (*krun_vmm_builder_destroy_fn)(KrunVmmBuilder handle);
 
@@ -1102,11 +1073,35 @@ typedef struct {
     uint32_t _reserved2; /* must be zero */
     /* Releases transferred user_data exactly once; never called for borrowed parameters. */
     void (*drop)(void* self_data);
+    /* On success, return 0, write *result, and leave *err_out NULL.
+     * On error, return one of the KrunInputBackendError result constants and either
+     * store an owned KrunInputBackendError for that result in *err_out or, for a
+     * payload-free error, leave *err_out NULL. */
     KrunResult (*query_device_name)(void* self_data, KrunBytesMut name_buf, uint8_t* result, KrunError* err_out);
+    /* On success, return 0, write *result, and leave *err_out NULL.
+     * On error, return one of the KrunInputBackendError result constants and either
+     * store an owned KrunInputBackendError for that result in *err_out or, for a
+     * payload-free error, leave *err_out NULL. */
     KrunResult (*query_serial_name)(void* self_data, KrunBytesMut name_buf, uint8_t* result, KrunError* err_out);
+    /* On success, return 0 and leave *err_out NULL.
+     * On error, return one of the KrunInputBackendError result constants and either
+     * store an owned KrunInputBackendError for that result in *err_out or, for a
+     * payload-free error, leave *err_out NULL. */
     KrunResult (*query_device_ids)(void* self_data, KrunInputDeviceIds* ids, KrunError* err_out);
+    /* On success, return 0, write *result, and leave *err_out NULL.
+     * On error, return one of the KrunInputBackendError result constants and either
+     * store an owned KrunInputBackendError for that result in *err_out or, for a
+     * payload-free error, leave *err_out NULL. */
     KrunResult (*query_event_capabilities)(void* self_data, uint8_t event_type, KrunBytesMut bitmap_buf, uint8_t* result, KrunError* err_out);
+    /* On success, return 0 and leave *err_out NULL.
+     * On error, return one of the KrunInputBackendError result constants and either
+     * store an owned KrunInputBackendError for that result in *err_out or, for a
+     * payload-free error, leave *err_out NULL. */
     KrunResult (*query_abs_info)(void* self_data, uint8_t abs_axis, KrunInputAbsInfo* abs_info, KrunError* err_out);
+    /* On success, return 0, write *result, and leave *err_out NULL.
+     * On error, return one of the KrunInputBackendError result constants and either
+     * store an owned KrunInputBackendError for that result in *err_out or, for a
+     * payload-free error, leave *err_out NULL. */
     KrunResult (*query_properties)(void* self_data, KrunBytesMut properties, uint8_t* result, KrunError* err_out);
 } KrunInputQueryConfigVtable;
 
@@ -1137,7 +1132,16 @@ typedef struct {
     uint32_t _reserved2; /* must be zero */
     /* Releases transferred user_data exactly once; never called for borrowed parameters. */
     void (*drop)(void* self_data);
+    /* On success, return 0, write *result, and leave *err_out NULL.
+     * On error, return one of the KrunInputBackendError result constants and either
+     * store an owned KrunInputBackendError for that result in *err_out or, for a
+     * payload-free error, leave *err_out NULL. */
     KrunResult (*get_read_notify_fd)(void* self_data, int* result, KrunError* err_out);
+    /* On success, return 0, set *result_is_some, write *result when
+     * present, and leave *err_out NULL.
+     * On error, return one of the KrunInputBackendError result constants and either
+     * store an owned KrunInputBackendError for that result in *err_out or, for a
+     * payload-free error, leave *err_out NULL. */
     KrunResult (*next_event)(void* self_data, bool* result_is_some, KrunInputEvent* result, KrunError* err_out);
 } KrunInputEventsImplVtable;
 

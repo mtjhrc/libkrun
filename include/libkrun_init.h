@@ -75,31 +75,6 @@ typedef struct {
     ((KrunVtableHandle){ .type_tag = (tag), .metadata = 0, \
       .vtable_ptr = (vtable), .user_data = (self_data) })
 
-/**
- * Opaque 16-byte handle entry in an object array.
- * Do not access fields directly — pass &entry to typed methods.
- * Do NOT pass individual entries to destroy.
- */
-typedef struct {
-    uint32_t _tag;
-    uint32_t _meta;
-    const void* _ptr;
-} KrunObjectArrayEntry;
-
-/**
- * Contiguous array of borrowed handles.
- * Returned by methods that produce slices of handles.
- * Individual elements must NOT be passed to destroy —
- * call free_object_array() to free the entire array.
- */
-typedef struct {
-    const KrunObjectArrayEntry* items;
-    size_t len;
-} KrunObjectArray;
-
-#define KRUN_OBJECT_ARRAY_GET(arr, i) \
-    (assert((size_t)(i) < (arr).len), (KrunObject)(void*)&(arr).items[(i)])
-
 #endif /* KRUN_PRIMITIVES_DEFINED */
 
 /**
@@ -119,10 +94,6 @@ typedef void* (*krun_init_vtable_handle_new_fn)(uint32_t type_tag, const void* v
 /* Free an owned string returned by the library */
 void krun_init_str_free(KrunStr s);
 typedef void (*krun_init_str_free_fn)(KrunStr s);
-
-/* Free an object array returned by the library */
-void krun_init_free_object_array(KrunObjectArray a);
-typedef void (*krun_init_free_object_array_fn)(KrunObjectArray a);
 
 
 /* ConfigError ------------------------------------------------------- */
@@ -248,8 +219,8 @@ typedef void (*krun_init_builder_set_root_disk_remount_fn)(KrunInitBuilder* hand
  * Consume the builder, serialize the config, and return the
  * finished [`Config`].
  */
-KrunInitConfig krun_init_builder_build(KrunInitBuilder* handle);
-typedef KrunInitConfig (*krun_init_builder_build_fn)(KrunInitBuilder* handle);
+KrunInitConfig krun_init_builder_build(KrunInitBuilder handle);
+typedef KrunInitConfig (*krun_init_builder_build_fn)(KrunInitBuilder handle);
 void krun_init_builder_destroy(KrunInitBuilder handle);
 typedef void (*krun_init_builder_destroy_fn)(KrunInitBuilder handle);
 
