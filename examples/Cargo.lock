@@ -170,9 +170,9 @@ checksum = "f079e83a288787bcd14a6aea84cee5c87a67c5a3e660c30f557a3d24761b3527"
 
 [[package]]
 name = "clang-sys"
-version = "1.8.1"
+version = "1.9.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0b023947811758c97c59bf9d1c188fd619ad4718dcaa767947df1cadb14f39f4"
+checksum = "157a8ba7b480713b56f4c09fd13fc3e0a22a5dfab8097ba61cbc5feef950788a"
 dependencies = [
  "glob",
  "libc",
@@ -240,9 +240,9 @@ checksum = "61803da095bee82a81bb1a452ecc25d3b2f1416d1897eb86430c6159ef717c17"
 
 [[package]]
 name = "either"
-version = "1.16.0"
+version = "1.19.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "91622ff5e7162018101f2fea40d6ebf4a78bbe5a49736a2020649edf9693679e"
+checksum = "0e9c71c2167ca323c882b99918929403426e2373ea17242ff5653e0d5e1058be"
 
 [[package]]
 name = "env_logger"
@@ -265,8 +265,8 @@ checksum = "877a4ace8713b0bcf2a4e7eec82529c029f1d0619886d18145fea96c3ffe5c0f"
 
 [[package]]
 name = "ffier"
-version = "0.3.0"
-source = "git+https://github.com/mtjhrc/ffier.git?rev=d86e632d00f4f8071589eeb5dac38b796c4ad73d#d86e632d00f4f8071589eeb5dac38b796c4ad73d"
+version = "0.3.1"
+source = "git+https://github.com/mtjhrc/ffier.git?rev=38a690bb825e7b061d49076ab73d82071e5e7e1e#38a690bb825e7b061d49076ab73d82071e5e7e1e"
 dependencies = [
  "ffier-bridge",
  "ffier-builtins",
@@ -276,16 +276,16 @@ dependencies = [
 
 [[package]]
 name = "ffier-bridge"
-version = "0.3.0"
-source = "git+https://github.com/mtjhrc/ffier.git?rev=d86e632d00f4f8071589eeb5dac38b796c4ad73d#d86e632d00f4f8071589eeb5dac38b796c4ad73d"
+version = "0.3.1"
+source = "git+https://github.com/mtjhrc/ffier.git?rev=38a690bb825e7b061d49076ab73d82071e5e7e1e#38a690bb825e7b061d49076ab73d82071e5e7e1e"
 dependencies = [
  "ffier-rt",
 ]
 
 [[package]]
 name = "ffier-builtins"
-version = "0.3.0"
-source = "git+https://github.com/mtjhrc/ffier.git?rev=d86e632d00f4f8071589eeb5dac38b796c4ad73d#d86e632d00f4f8071589eeb5dac38b796c4ad73d"
+version = "0.3.1"
+source = "git+https://github.com/mtjhrc/ffier.git?rev=38a690bb825e7b061d49076ab73d82071e5e7e1e#38a690bb825e7b061d49076ab73d82071e5e7e1e"
 dependencies = [
  "ffier-impl",
  "ffier-rt",
@@ -293,8 +293,8 @@ dependencies = [
 
 [[package]]
 name = "ffier-gen-rust-client"
-version = "0.3.0"
-source = "git+https://github.com/mtjhrc/ffier.git?rev=d86e632d00f4f8071589eeb5dac38b796c4ad73d#d86e632d00f4f8071589eeb5dac38b796c4ad73d"
+version = "0.3.1"
+source = "git+https://github.com/mtjhrc/ffier.git?rev=38a690bb825e7b061d49076ab73d82071e5e7e1e#38a690bb825e7b061d49076ab73d82071e5e7e1e"
 dependencies = [
  "ffier-schema",
  "serde_json",
@@ -302,8 +302,8 @@ dependencies = [
 
 [[package]]
 name = "ffier-impl"
-version = "0.3.0"
-source = "git+https://github.com/mtjhrc/ffier.git?rev=d86e632d00f4f8071589eeb5dac38b796c4ad73d#d86e632d00f4f8071589eeb5dac38b796c4ad73d"
+version = "0.3.1"
+source = "git+https://github.com/mtjhrc/ffier.git?rev=38a690bb825e7b061d49076ab73d82071e5e7e1e#38a690bb825e7b061d49076ab73d82071e5e7e1e"
 dependencies = [
  "ffier-schema",
  "proc-macro2",
@@ -314,13 +314,13 @@ dependencies = [
 
 [[package]]
 name = "ffier-rt"
-version = "0.3.0"
-source = "git+https://github.com/mtjhrc/ffier.git?rev=d86e632d00f4f8071589eeb5dac38b796c4ad73d#d86e632d00f4f8071589eeb5dac38b796c4ad73d"
+version = "0.3.1"
+source = "git+https://github.com/mtjhrc/ffier.git?rev=38a690bb825e7b061d49076ab73d82071e5e7e1e#38a690bb825e7b061d49076ab73d82071e5e7e1e"
 
 [[package]]
 name = "ffier-schema"
-version = "0.3.0"
-source = "git+https://github.com/mtjhrc/ffier.git?rev=d86e632d00f4f8071589eeb5dac38b796c4ad73d#d86e632d00f4f8071589eeb5dac38b796c4ad73d"
+version = "0.3.1"
+source = "git+https://github.com/mtjhrc/ffier.git?rev=38a690bb825e7b061d49076ab73d82071e5e7e1e#38a690bb825e7b061d49076ab73d82071e5e7e1e"
 dependencies = [
  "serde",
  "serde_json",
@@ -663,7 +663,7 @@ dependencies = [
  "krun-input",
  "krun-utils",
  "libc",
- "libkrun-via-libc",
+ "libkrun-via-cdylib",
  "log",
 ]
 
@@ -678,7 +678,7 @@ dependencies = [
  "gtk_display",
  "krun-init-blob-via-cdylib",
  "krun-input",
- "libkrun-via-libc",
+ "libkrun-via-cdylib",
  "log",
  "regex",
 ]
@@ -759,7 +759,7 @@ dependencies = [
  "anyhow",
  "ffier",
  "ffier-gen-rust-client",
- "libkrun-via-libc",
+ "libkrun-via-cdylib",
  "pkg-config",
 ]
 
@@ -801,7 +801,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3eaf3ede3fee6db1a4c2ee091bf8a8b4dccdc6d17f656fb07896ee72867612f2"
 
 [[package]]
-name = "libkrun-via-libc"
+name = "libkrun-via-cdylib"
 version = "2.0.0-dev"
 dependencies = [
  "bitflags 2.13.1",
