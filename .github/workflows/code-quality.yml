@@ -125,7 +125,7 @@ jobs:
         uses: ./.github/actions/setup-build-env
 
       - name: Install ffier-gen-c-header
-        run: cargo install --git https://github.com/mtjhrc/ffier.git --rev d86e632d00f4f8071589eeb5dac38b796c4ad73d --locked ffier-gen-c-header
+        run: cargo install --git https://github.com/mtjhrc/ffier.git --rev 38a690bb825e7b061d49076ab73d82071e5e7e1e --locked ffier-gen-c-header
 
       - name: Regenerate libkrun bindings
         run: make gen-libkrun-bindings

@@ -13,7 +13,7 @@ use crate::init_schema::ControlServerConfig;
 use crate::init_schema::{ConfigSchema, Mount};
 use crate::oci_schema::OciSchema;
 #[cfg(feature = "ffi")]
-use crate::{FfiBorrow, FfiType};
+use ffier::{FfiBorrow, FfiType};
 #[cfg(unix)]
 use krun_init_common::control::DEFAULT_VSOCK_PORT;
 
@@ -257,12 +257,14 @@ impl Builder {
     }
 
     /// Append a single argument to argv.
+    #[cfg_attr(feature = "ffi", ffier(returns_self))]
     pub fn arg(mut self, arg: &str) -> Self {
         self.inner.process.args.push(arg.to_string());
         self
     }
 
     /// Append multiple arguments to argv.
+    #[cfg_attr(feature = "ffi", ffier(returns_self))]
     pub fn args(mut self, argv: &[&str]) -> Self {
         self.inner
             .process
@@ -272,12 +274,14 @@ impl Builder {
     }
 
     /// Append a single environment variable (`"KEY=value"`).
+    #[cfg_attr(feature = "ffi", ffier(returns_self))]
     pub fn env_var(mut self, var: &str) -> Self {
         self.inner.process.env.push(var.to_string());
         self
     }
 
     /// Append multiple environment variables.
+    #[cfg_attr(feature = "ffi", ffier(returns_self))]
     pub fn env(mut self, vars: &[&str]) -> Self {
         self.inner
             .process
@@ -287,12 +291,14 @@ impl Builder {
     }
 
     /// Set the guest working directory.
+    #[cfg_attr(feature = "ffi", ffier(returns_self))]
     pub fn workdir(mut self, dir: &str) -> Self {
         self.inner.process.cwd = Some(dir.to_string());
         self
     }
 
     /// Add a mount specification.
+    #[cfg_attr(feature = "ffi", ffier(returns_self))]
     pub fn mount(mut self, destination: &str, fs_type: &str, source: &str) -> Self {
         self.inner.mounts.push(Mount {
             destination: destination.to_string(),
@@ -303,18 +309,21 @@ impl Builder {
     }
 
     /// Append a single resource limit (`"id=cur:max"`, e.g. `"7=0:0"`).
+    #[cfg_attr(feature = "ffi", ffier(returns_self))]
     pub fn rlimit(mut self, limit: &str) -> Self {
         self.rlimits.push(limit.to_string());
         self
     }
 
     /// Append multiple resource limits.
+    #[cfg_attr(feature = "ffi", ffier(returns_self))]
     pub fn rlimits(mut self, limits: &[&str]) -> Self {
         self.rlimits.extend(limits.iter().map(|s| s.to_string()));
         self
     }
 
     /// Enable DHCP client in the guest.
+    #[cfg_attr(feature = "ffi", ffier(returns_self))]
     pub fn dhcp(mut self, enable: bool) -> Self {
         self.inner.dhcp = enable.then_some(true);
         self
@@ -323,6 +332,7 @@ impl Builder {
     /// Keep the guest's DHCP lease renewed, retrying lost requests, instead of
     /// configuring the interface once. Intended for guests on a physical
     /// network; requires the DHCP client to be enabled.
+    #[cfg_attr(feature = "ffi", ffier(returns_self))]
     pub fn dhcp_renew(mut self, enable: bool) -> Self {
         self.inner.dhcp_renew = enable.then_some(true);
         self
@@ -338,6 +348,7 @@ impl Builder {
     /// [`Config::apply_with_vsock`] maps the server's vsock port to `path` on
     /// the vsock device it is given. Not available when the workload runs as PID 1.
     #[cfg(unix)]
+    #[cfg_attr(feature = "ffi", ffier(returns_self))]
     pub fn control_socket(mut self, path: &str) -> Self {
         self.control_socket = Some(path.to_string());
         self
@@ -345,12 +356,14 @@ impl Builder {
 
     /// Override the guest vsock port of the control server.
     #[cfg(unix)]
+    #[cfg_attr(feature = "ffi", ffier(returns_self))]
     pub fn control_vsock_port(mut self, port: u32) -> Self {
         self.control_vsock_port = port;
         self
     }
 
     /// Set the root disk to remount on boot.
+    #[cfg_attr(feature = "ffi", ffier(returns_self))]
     pub fn set_root_disk_remount(
         mut self,
         device: &str,
