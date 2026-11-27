@@ -27,7 +27,7 @@ use crate::virtio::fs::ExportTable;
 use crate::virtio::gpu::protocol::{VIRTIO_GPU_FLAG_FENCE, VIRTIO_GPU_FLAG_INFO_RING_IDX};
 use crate::virtio::gpu::virtio_gpu::VirtioGpuRing;
 use crate::virtio::{InterruptTransport, VirtioShmRegion};
-use krun_display::DisplayBackend;
+use krun_display::DisplayBackendFactory;
 use krun_display::Rect;
 
 pub struct Worker {
@@ -40,7 +40,7 @@ pub struct Worker {
     map_sender: Sender<WorkerMessage>,
     export_table: Option<ExportTable>,
     displays: Box<[DisplayInfo]>,
-    display_backend: DisplayBackend<'static>,
+    display_backend: Box<dyn DisplayBackendFactory>,
 }
 
 impl Worker {
@@ -53,7 +53,7 @@ impl Worker {
         #[cfg(target_os = "macos")] map_sender: Sender<WorkerMessage>,
         export_table: Option<ExportTable>,
         displays: Box<[DisplayInfo]>,
-        display_backend: DisplayBackend<'static>,
+        display_backend: Box<dyn DisplayBackendFactory>,
     ) -> Self {
         // Clone the eventfd so we have our own file description, then set it to blocking mode.
         let control_evt = control_q.event.try_clone().unwrap();
@@ -94,7 +94,7 @@ impl Worker {
             self.map_sender.clone(),
             self.export_table.take(),
             self.displays.clone(),
-            self.display_backend,
+            &mut *self.display_backend,
         );
 
         loop {
