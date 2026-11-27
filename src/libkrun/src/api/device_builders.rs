@@ -2016,11 +2016,11 @@ impl DisplayInfoBuilder {
     }
 }
 
-/// Wraps the pre-ffier display backend and owns the list of displays.
+/// A display backend plus the list of displays it serves.
 #[cfg(any(feature = "gpu", feature = "vhost-user"))]
 #[allow(dead_code)]
 pub struct DisplayBackend {
-    pub(crate) inner: krun_display::DisplayBackend<'static>,
+    pub(crate) factory: Box<dyn krun_display::DisplayBackendFactory>,
     pub(crate) displays: Vec<DisplayInfo>,
 }
 
@@ -2033,29 +2033,18 @@ pub struct DisplayBackend {
     cfg(any(feature = "gpu", feature = "vhost-user"))
 )]
 impl DisplayBackend {
-    /// Create from the opaque pre-ffier `krun_display_backend` vtable pointer.
+    /// Takes ownership of `factory`.
     ///
-    /// # Safety
-    ///
-    /// `vtable` must point to a valid `krun_display_backend` struct of at least
-    /// `vtable_size` bytes. The struct is copied — the caller retains ownership
-    /// of the original.
-    pub unsafe fn new(
-        vtable: *const std::ffi::c_void,
-        vtable_size: usize,
-    ) -> Result<Self, VmmError> {
-        if vtable_size < std::mem::size_of::<krun_display::DisplayBackend>() {
-            return Err(VmmError::InvalidParam);
-        }
-        let backend: krun_display::DisplayBackend =
-            unsafe { std::ptr::read_unaligned(vtable as *const krun_display::DisplayBackend) };
-        if !backend.verify() {
-            return Err(VmmError::InvalidParam);
-        }
-        Ok(Self {
-            inner: backend,
+    /// The device calls [`krun_display::DisplayBackendFactory::create`] on the
+    /// thread that will drive the backend.
+    pub fn new(
+        #[cfg_attr(feature = "ffi", ffier(dispatch = vtable))]
+        factory: impl krun_display::DisplayBackendFactory + 'static,
+    ) -> Self {
+        Self {
+            factory: Box::new(factory),
             displays: Vec::new(),
-        })
+        }
     }
 
     /// Create a display backend without a display, for headless GPU
@@ -2064,13 +2053,7 @@ impl DisplayBackend {
     /// No scanouts can be configured: every scanout operation is rejected, so
     /// the GPU is only usable for off-screen rendering.
     pub fn new_noop() -> Self {
-        use devices::display::NoopDisplayBackend;
-        use krun_display::IntoDisplayBackend;
-
-        Self {
-            inner: NoopDisplayBackend::into_display_backend(None),
-            displays: Vec::new(),
-        }
+        Self::new(devices::display::NoopDisplayBackend)
     }
 
     pub fn add_display(&mut self, display: DisplayInfoBuilder) {
@@ -2249,7 +2232,7 @@ impl<'vmm> AttachDevice<'vmm> for GpuDevice {
         let gpu = devices::virtio::Gpu::new(
             self.backend_config,
             displays,
-            self.backend.inner,
+            self.backend.factory,
             #[cfg(target_os = "macos")]
             ctx.map_sender().expect("macOS requires map_sender for GPU"),
         )
@@ -2349,7 +2332,7 @@ impl<'vmm> AttachDevice<'vmm> for VhostUserDevice {
     #[cfg_attr(feature = "ffi", ffier(skip))]
     fn attach(self: Box<Self>, ctx: &mut AttachContext) -> Result<(), VmmError> {
         let (gpu_displays, display_backend) = match self.backend {
-            Some(b) => (b.displays, Some(b.inner)),
+            Some(b) => (b.displays, Some(b.factory)),
             None => (Vec::new(), None),
         };
         let device = devices::virtio::VhostUserDevice::new(
@@ -2495,7 +2478,8 @@ mod display_backend_tests {
 
     #[test]
     fn noop_display_backend_instantiates() {
-        DisplayBackend::new_noop().inner.create_instance().unwrap();
+        let mut backend = DisplayBackend::new_noop();
+        backend.factory.create().unwrap();
     }
 }
 

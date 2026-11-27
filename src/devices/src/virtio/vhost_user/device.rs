@@ -6,6 +6,7 @@
 //! This module provides a wrapper around the vhost crate's Frontend,
 //! adapting it to work with libkrun's VirtioDevice trait.
 
+use std::collections::HashMap;
 use std::io::{self, ErrorKind, IoSlice, IoSliceMut, Read, Result as IoResult, Write};
 use std::mem;
 use std::os::fd::{AsRawFd, FromRawFd, RawFd};
@@ -13,8 +14,7 @@ use std::os::unix::net::UnixStream;
 use std::sync::{Arc, Mutex};
 
 use krun_display::{
-    DisplayBackend, DisplayBackendBasicFramebuffer, DisplayBackendInstance, DmabufExport,
-    ResourceFormat,
+    DisplayBackendFactory, DisplayBackendInstance, DmabufExport, DmabufPlane, ResourceFormat,
 };
 use log::{debug, error, warn};
 use nix::sys::socket::{ControlMessage, ControlMessageOwned, MsgFlags, recvmsg, sendmsg};
@@ -262,9 +262,12 @@ pub struct VhostUserDevice {
 
     /// Handler for backend-to-frontend requests (BACKEND_REQ protocol feature)
     backend_req_handler: Option<FrontendReqHandler<Mutex<BackendReqInner>>>,
-    display_backend: Option<DisplayBackend<'static>>,
+    display_backend: Option<Box<dyn DisplayBackendFactory>>,
 
     display_instance: Option<EpollThreadLocal<DisplayBackendInstance>>,
+    /// The dmabuf currently attached to each scanout, so it can be released once
+    /// the backend switches to a new one.
+    scanout_dmabufs: HashMap<u32, u32>,
 }
 
 struct EpollThreadLocal<T>(T);
@@ -309,7 +312,7 @@ impl VhostUserDevice {
         num_queues: u16,
         queue_sizes: &[u16],
         gpu_displays: Vec<DisplayInfo>,
-        display_backend: Option<DisplayBackend<'static>>,
+        display_backend: Option<Box<dyn DisplayBackendFactory>>,
     ) -> IoResult<Self> {
         debug!(
             "Connecting to vhost-user backend at {}",
@@ -416,6 +419,7 @@ impl VhostUserDevice {
                 None
             },
             display_instance: None,
+            scanout_dmabufs: HashMap::new(),
         })
     }
 
@@ -968,9 +972,9 @@ impl VhostUserDevice {
 
     fn get_display_instance(&mut self) -> Option<&mut DisplayBackendInstance> {
         if self.display_instance.is_none()
-            && let Some(backend) = self.display_backend.take()
+            && let Some(backend) = self.display_backend.as_mut()
         {
-            match backend.create_instance() {
+            match backend.create() {
                 Ok(instance) => self.display_instance = Some(EpollThreadLocal(instance)),
                 Err(e) => {
                     error!(
@@ -1041,7 +1045,7 @@ impl VhostUserDevice {
                 display_height,
                 scanout.width,
                 scanout.height,
-                ResourceFormat::BGRX,
+                ResourceFormat::BlueGreenRedPad,
             )
         {
             error!("{}: configure_scanout failed: {e}", self.device_name);
@@ -1095,32 +1099,43 @@ impl VhostUserDevice {
             return;
         }
 
+        let device_name = self.device_name.clone();
         let Some(display) = self.get_display_instance() else {
             return;
         };
 
-        let (frame_id, buffer) = match display.alloc_frame(scanout_id) {
-            Ok(frame) => frame,
+        let frame_id = match display.alloc_frame(scanout_id) {
+            Ok(frame_id) => frame_id,
             Err(e) => {
-                error!("{}: alloc_frame failed: {e}", self.device_name);
+                error!("{device_name}: alloc_frame failed: {e}");
                 return;
             }
         };
 
-        // UPDATE carries a rectangular region (x, y, width, height). For partial updates,
-        // pixel_data contains only the update rectangle, packed row-by-row. Copy each row
-        // into the correct position in the full-frame buffer.
-        for row in 0..update_height {
-            let dst_offset = ((update_y + row) * scanout_width + update_x) * bytes_per_pixel;
-            let src_offset = row * update_width * bytes_per_pixel;
-            let row_bytes = update_width * bytes_per_pixel;
+        let filled = display.frame_buffer(frame_id).map(|buffer| {
+            // UPDATE carries a rectangular region (x, y, width, height). For partial
+            // updates, pixel_data contains only the update rectangle, packed row-by-row.
+            // Copy each row into the correct position in the full-frame buffer.
+            for row in 0..update_height {
+                let dst_offset = ((update_y + row) * scanout_width + update_x) * bytes_per_pixel;
+                let src_offset = row * update_width * bytes_per_pixel;
+                let row_bytes = update_width * bytes_per_pixel;
 
-            buffer[dst_offset..dst_offset + row_bytes]
-                .copy_from_slice(&pixel_data[src_offset..src_offset + row_bytes]);
-        }
+                buffer[dst_offset..dst_offset + row_bytes]
+                    .copy_from_slice(&pixel_data[src_offset..src_offset + row_bytes]);
+            }
+        });
 
-        if let Err(e) = display.present_frame(scanout_id, frame_id, None) {
-            error!("{}: present_frame failed: {e}", self.device_name);
+        match filled {
+            Ok(()) => {
+                if let Err(e) = display.present_frame(scanout_id, frame_id, None) {
+                    error!("{device_name}: present_frame failed: {e}");
+                }
+            }
+            Err(e) => {
+                display.discard_frame(frame_id);
+                error!("{device_name}: frame_buffer failed: {e}");
+            }
         }
     }
 
@@ -1218,24 +1233,33 @@ impl VhostUserDevice {
         let display_width = display_info.width;
         let display_height = display_info.height;
 
+        let device_name = self.device_name.clone();
         let Some(display) = self.get_display_instance() else {
             close_fds_on_error(fds);
             return;
         };
 
+        let planes = [DmabufPlane {
+            fd: fds.first().copied().unwrap_or(-1),
+            stride: scanout.fd_stride,
+            offset: 0,
+        }; 4];
         let dmabuf_export = DmabufExport {
-            dmabuf_fds: [fds.first().copied().unwrap_or(-1), -1, -1, -1],
+            plane0: planes[0],
+            plane1: planes[1],
+            plane2: planes[2],
+            plane3: planes[3],
             n_planes: 1,
             width: scanout.fd_width,
             height: scanout.fd_height,
             fourcc: scanout.fd_drm_fourcc,
             modifier,
-            strides: [scanout.fd_stride, 0, 0, 0],
-            offsets: [0, 0, 0, 0],
         };
 
-        match display.import_dmabuf(&dmabuf_export) {
+        let imported = match display.import_dmabuf(&dmabuf_export) {
             Ok(dmabuf_id) => {
+                // The import took ownership of the fds; the backend closes them
+                // when the dmabuf is unref'd.
                 mem::forget(fds);
                 if let Err(e) = display.configure_scanout_dmabuf(
                     scanout_id,
@@ -1244,12 +1268,30 @@ impl VhostUserDevice {
                     dmabuf_id,
                     None,
                 ) {
-                    error!("{}: configure_scanout_dmabuf failed: {e}", self.device_name);
+                    error!("{device_name}: configure_scanout_dmabuf failed: {e}");
+                    let _ = display.unref_dmabuf(dmabuf_id);
+                    return;
                 }
+                Some(dmabuf_id)
             }
             Err(e) => {
-                error!("{}: import_dmabuf failed: {e}", self.device_name);
+                error!("{device_name}: import_dmabuf failed: {e}");
+                close_fds_on_error(fds);
+                None
             }
+        };
+
+        // Nothing can still be presenting the previous dmabuf once the backend
+        // accepted the new one, so release it.
+        let Some(dmabuf_id) = imported else {
+            return;
+        };
+        let previous = self.scanout_dmabufs.insert(scanout_id, dmabuf_id);
+        if let Some(previous) = previous
+            && let Some(display) = self.get_display_instance()
+            && let Err(e) = display.unref_dmabuf(previous)
+        {
+            error!("{device_name}: unref_dmabuf failed: {e}");
         }
     }
 

@@ -174,12 +174,7 @@ fn krun_thread(
         .build()
         .map_err(|e| anyhow::anyhow!("ConsoleDevice::build: {e}"))?;
 
-    let display_backend_vtable = display_backend_handle.get();
-    let mut display_backend = krun::DisplayBackend::new(
-        &raw const display_backend_vtable as *const std::ffi::c_void,
-        std::mem::size_of_val(&display_backend_vtable),
-    )
-    .map_err(|e| anyhow::anyhow!("DisplayBackend::new: {e}"))?;
+    let mut display_backend = krun::DisplayBackend::new(display_backend_handle.get());
 
     for display in &args.display {
         let mut display_builder = krun::DisplayInfoBuilder::new(display.width, display.height);

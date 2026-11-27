@@ -16,6 +16,7 @@
 #endif
 
 typedef void* KrunVmmError;
+typedef void* KrunDisplayBackendError;
 typedef void* KrunInputBackendError;
 typedef void* KrunMmioDeviceManager;
 typedef void* KrunPciDeviceManager;
@@ -39,9 +40,12 @@ typedef void* KrunVhostUserDevice;
 typedef void* KrunDisplayBackend;
 typedef void* KrunGpuDevice;
 typedef void* KrunInputDevice;
+typedef void* KrunDisplayBackendInstance;
 typedef void* KrunAttachDevice; /* KrunRtcDevice | KrunFsDevice | KrunConsoleDevice | KrunBlockDevice | KrunNetDevice | KrunGpuDevice | KrunInputDevice | KrunVhostUserDevice | KrunBalloonDevice | KrunRngDevice | KrunVsockDevice */
 typedef void* KrunDeviceManager; /* KrunMmioDeviceManager | KrunPciDeviceManager */
-typedef void* KrunError; /* KrunInputBackendError | KrunVmmError | KrunVtableError */
+typedef void* KrunDisplayBackendFactory; /* KrunVtableDisplayBackendFactory */
+typedef void* KrunDisplayBackendImpl; /* KrunVtableDisplayBackendImpl */
+typedef void* KrunError; /* KrunDisplayBackendError | KrunInputBackendError | KrunVmmError | KrunVtableError */
 typedef void* KrunInputEventsImpl; /* KrunVtableInputEventsImpl */
 typedef void* KrunInputQueryConfig; /* KrunVtableInputQueryConfig */
 typedef void* KrunPushStr; /* KrunVtablePushStr */
@@ -49,7 +53,7 @@ typedef void* KrunPushStr; /* KrunVtablePushStr */
 #ifndef KRUN_PRIMITIVES_DEFINED
 #define KRUN_PRIMITIVES_DEFINED
 
-typedef void* KrunObject; /* KrunVmmError | KrunInputBackendError | KrunMmioDeviceManager | KrunPciDeviceManager | KrunFsDevice | KrunConsoleDevice | KrunConsoleBuilder | KrunFsOverlay | KrunPayload | KrunNitroConfig | KrunVmmBuilder | KrunVmm | KrunVmmHandle | KrunBalloonDevice | KrunRngDevice | KrunRtcDevice | KrunVsockDevice | KrunBlockDevice | KrunNetDevice | KrunDisplayInfoBuilder | KrunVhostUserDevice | KrunDisplayBackend | KrunGpuDevice | KrunInputDevice */
+typedef void* KrunObject; /* KrunVmmError | KrunDisplayBackendError | KrunInputBackendError | KrunMmioDeviceManager | KrunPciDeviceManager | KrunFsDevice | KrunConsoleDevice | KrunConsoleBuilder | KrunFsOverlay | KrunPayload | KrunNitroConfig | KrunVmmBuilder | KrunVmm | KrunVmmHandle | KrunBalloonDevice | KrunRngDevice | KrunRtcDevice | KrunVsockDevice | KrunBlockDevice | KrunNetDevice | KrunDisplayInfoBuilder | KrunVhostUserDevice | KrunDisplayBackend | KrunGpuDevice | KrunInputDevice | KrunDisplayBackendInstance */
 
 typedef uint64_t KrunResult;
 #define KRUN_RESULT_SUCCESS 0
@@ -146,6 +150,31 @@ typedef struct {
 } KrunTermSize;
 
 typedef struct {
+    uint32_t x;
+    uint32_t y;
+    uint32_t width;
+    uint32_t height;
+} KrunRect;
+
+typedef struct {
+    int32_t fd;
+    uint32_t stride;
+    uint32_t offset;
+} KrunDmabufPlane;
+
+typedef struct {
+    KrunDmabufPlane plane0;
+    KrunDmabufPlane plane1;
+    KrunDmabufPlane plane2;
+    KrunDmabufPlane plane3;
+    uint32_t n_planes;
+    uint32_t width;
+    uint32_t height;
+    uint32_t fourcc;
+    uint64_t modifier;
+} KrunDmabufExport;
+
+typedef struct {
     uint16_t type_;
     uint16_t code;
     int32_t value;
@@ -166,6 +195,17 @@ typedef struct {
     int32_t res;
 } KrunInputAbsInfo;
 
+
+/* ResourceFormat ---------------------------------------------------- */
+
+#define KRUN_RESOURCE_FORMAT_BLUE_GREEN_RED_ALPHA 1
+#define KRUN_RESOURCE_FORMAT_BLUE_GREEN_RED_PAD 2
+#define KRUN_RESOURCE_FORMAT_ALPHA_RED_GREEN_BLUE 3
+#define KRUN_RESOURCE_FORMAT_PAD_RED_GREEN_BLUE 4
+#define KRUN_RESOURCE_FORMAT_RED_GREEN_BLUE_ALPHA 67
+#define KRUN_RESOURCE_FORMAT_PAD_BLUE_GREEN_RED 68
+#define KRUN_RESOURCE_FORMAT_ALPHA_BLUE_GREEN_RED 121
+#define KRUN_RESOURCE_FORMAT_RED_GREEN_BLUE_PAD 134
 
 /* InputEventType ---------------------------------------------------- */
 
@@ -283,6 +323,14 @@ typedef struct {
 #define KRUN_ERROR_VMM_FEATURE_DISABLED ((uint64_t)16777217 << 32 | 7)
 #define KRUN_ERROR_VMM_BOOT_ERROR ((uint64_t)16777217 << 32 | 8)
 #define KRUN_ERROR_VMM_INTERNAL ((uint64_t)16777217 << 32 | 9)
+
+/* DisplayBackendError ----------------------------------------------- */
+
+#define KRUN_ERROR_DISPLAY_BACKEND_INTERNAL_ERROR ((uint64_t)16777248 << 32 | 1)
+#define KRUN_ERROR_DISPLAY_BACKEND_METHOD_NOT_SUPPORTED ((uint64_t)16777248 << 32 | 2)
+#define KRUN_ERROR_DISPLAY_BACKEND_INVALID_SCANOUT_ID ((uint64_t)16777248 << 32 | 3)
+#define KRUN_ERROR_DISPLAY_BACKEND_INVALID_PARAM ((uint64_t)16777248 << 32 | 4)
+#define KRUN_ERROR_DISPLAY_BACKEND_OUT_OF_BUFFERS ((uint64_t)16777248 << 32 | 5)
 
 /* InputBackendError ------------------------------------------------- */
 
@@ -951,16 +999,13 @@ typedef void (*krun_vhost_user_device_destroy_fn)(KrunVhostUserDevice handle);
 /* DisplayBackend ---------------------------------------------------- */
 
 /**
- * Create from the opaque pre-ffier `krun_display_backend` vtable pointer.
+ * Takes ownership of `factory`.
  *
- * # Safety
- *
- * `vtable` must point to a valid `krun_display_backend` struct of at least
- * `vtable_size` bytes. The struct is copied — the caller retains ownership
- * of the original.
+ * The device calls [`krun_display::DisplayBackendFactory::create`] on the
+ * thread that will drive the backend.
  */
-KrunDisplayBackend krun_display_backend_new(const void* vtable, size_t vtable_size, KrunError* err_out);
-typedef KrunDisplayBackend (*krun_display_backend_new_fn)(const void* vtable, size_t vtable_size, KrunError* err_out);
+KrunDisplayBackend krun_display_backend_new(KrunDisplayBackendFactory factory /* owned callback; valid until release; Send; value bounds: 'static */);
+typedef KrunDisplayBackend (*krun_display_backend_new_fn)(KrunDisplayBackendFactory factory /* owned callback; valid until release; Send; value bounds: 'static */);
 /**
  * Create a display backend without a display, for headless GPU
  * acceleration.
@@ -1055,6 +1100,33 @@ typedef KrunInputDevice (*krun_input_device_new_from_fd_fn)(int input_fd, KrunEr
 void krun_input_device_destroy(KrunInputDevice handle);
 typedef void (*krun_input_device_destroy_fn)(KrunInputDevice handle);
 
+/* DisplayBackendInstance -------------------------------------------- */
+
+KrunDisplayBackendInstance krun_display_backend_instance_new(KrunDisplayBackendImpl backend /* owned callback; valid until release; Send; value bounds: 'static */);
+typedef KrunDisplayBackendInstance (*krun_display_backend_instance_new_fn)(KrunDisplayBackendImpl backend /* owned callback; valid until release; Send; value bounds: 'static */);
+KrunResult krun_display_backend_instance_configure_scanout(KrunDisplayBackendInstance handle, uint32_t scanout_id, uint32_t display_width, uint32_t display_height, uint32_t width, uint32_t height, uint32_t format, KrunError* err_out);
+typedef KrunResult (*krun_display_backend_instance_configure_scanout_fn)(KrunDisplayBackendInstance handle, uint32_t scanout_id, uint32_t display_width, uint32_t display_height, uint32_t width, uint32_t height, uint32_t format, KrunError* err_out);
+KrunResult krun_display_backend_instance_disable_scanout(KrunDisplayBackendInstance handle, uint32_t scanout_id, KrunError* err_out);
+typedef KrunResult (*krun_display_backend_instance_disable_scanout_fn)(KrunDisplayBackendInstance handle, uint32_t scanout_id, KrunError* err_out);
+KrunResult krun_display_backend_instance_alloc_frame(KrunDisplayBackendInstance handle, uint32_t scanout_id, uint32_t* result, KrunError* err_out);
+typedef KrunResult (*krun_display_backend_instance_alloc_frame_fn)(KrunDisplayBackendInstance handle, uint32_t scanout_id, uint32_t* result, KrunError* err_out);
+KrunResult krun_display_backend_instance_frame_buffer(KrunDisplayBackendInstance handle, uint32_t frame_id, KrunBytesMut* result, KrunError* err_out);
+typedef KrunResult (*krun_display_backend_instance_frame_buffer_fn)(KrunDisplayBackendInstance handle, uint32_t frame_id, KrunBytesMut* result, KrunError* err_out);
+KrunResult krun_display_backend_instance_present_frame(KrunDisplayBackendInstance handle, uint32_t scanout_id, uint32_t frame_id, const KrunRect* damage_area, KrunError* err_out);
+typedef KrunResult (*krun_display_backend_instance_present_frame_fn)(KrunDisplayBackendInstance handle, uint32_t scanout_id, uint32_t frame_id, const KrunRect* damage_area, KrunError* err_out);
+void krun_display_backend_instance_discard_frame(KrunDisplayBackendInstance handle, uint32_t frame_id);
+typedef void (*krun_display_backend_instance_discard_frame_fn)(KrunDisplayBackendInstance handle, uint32_t frame_id);
+KrunResult krun_display_backend_instance_import_dmabuf(KrunDisplayBackendInstance handle, const KrunDmabufExport* dmabuf, uint32_t* result, KrunError* err_out);
+typedef KrunResult (*krun_display_backend_instance_import_dmabuf_fn)(KrunDisplayBackendInstance handle, const KrunDmabufExport* dmabuf, uint32_t* result, KrunError* err_out);
+KrunResult krun_display_backend_instance_unref_dmabuf(KrunDisplayBackendInstance handle, uint32_t dmabuf_id, KrunError* err_out);
+typedef KrunResult (*krun_display_backend_instance_unref_dmabuf_fn)(KrunDisplayBackendInstance handle, uint32_t dmabuf_id, KrunError* err_out);
+KrunResult krun_display_backend_instance_configure_scanout_dmabuf(KrunDisplayBackendInstance handle, uint32_t scanout_id, uint32_t display_width, uint32_t display_height, uint32_t dmabuf_id, const KrunRect* src_rect, KrunError* err_out);
+typedef KrunResult (*krun_display_backend_instance_configure_scanout_dmabuf_fn)(KrunDisplayBackendInstance handle, uint32_t scanout_id, uint32_t display_width, uint32_t display_height, uint32_t dmabuf_id, const KrunRect* src_rect, KrunError* err_out);
+KrunResult krun_display_backend_instance_present_dmabuf(KrunDisplayBackendInstance handle, uint32_t scanout_id, const KrunRect* damage_area, KrunError* err_out);
+typedef KrunResult (*krun_display_backend_instance_present_dmabuf_fn)(KrunDisplayBackendInstance handle, uint32_t scanout_id, const KrunRect* damage_area, KrunError* err_out);
+void krun_display_backend_instance_destroy(KrunDisplayBackendInstance handle);
+typedef void (*krun_display_backend_instance_destroy_fn)(KrunDisplayBackendInstance handle);
+
 /* DeviceManager (dispatch) ------------------------------------------ */
 
 /** Add a device to this manager, preserving the order devices are added. */
@@ -1062,6 +1134,154 @@ void krun_device_manager_add(KrunDeviceManager handle, KrunAttachDevice device /
 typedef void (*krun_device_manager_add_fn)(KrunDeviceManager handle, KrunAttachDevice device /* owned callback; valid until release; Send; trait arguments: 'vmm */);
 void krun_device_manager_destroy(KrunDeviceManager handle);
 typedef void (*krun_device_manager_destroy_fn)(KrunDeviceManager handle);
+
+/* KrunDisplayBackendFactoryVtable ----------------------------------- */
+
+#define KRUN_DISPLAY_BACKEND_FACTORY_TYPE_TAG 16777249
+
+typedef struct {
+    uint16_t _num_slots; /* number of virtual method slots (excluding drop), including reserved gaps */
+    uint16_t _reserved1; /* must be zero */
+    uint32_t _reserved2; /* must be zero */
+    /* Releases transferred user_data exactly once; never called for borrowed parameters. */
+    void (*drop)(void* self_data);
+    /* On success, return an owned handle and leave *err_out NULL.
+     * On error, return NULL and store an owned KrunDisplayBackendError in *err_out. */
+    KrunDisplayBackendInstance (*create)(void* self_data, KrunError* err_out);
+} KrunDisplayBackendFactoryVtable;
+
+/* DisplayBackendFactory (dispatch) ---------------------------------- */
+
+KrunDisplayBackendInstance krun_display_backend_factory_create(KrunDisplayBackendFactory handle, KrunError* err_out);
+typedef KrunDisplayBackendInstance (*krun_display_backend_factory_create_fn)(KrunDisplayBackendFactory handle, KrunError* err_out);
+void krun_display_backend_factory_destroy(KrunDisplayBackendFactory handle);
+typedef void (*krun_display_backend_factory_destroy_fn)(KrunDisplayBackendFactory handle);
+
+/* KrunDisplayBackendImplVtable -------------------------------------- */
+
+#define KRUN_DISPLAY_BACKEND_IMPL_TYPE_TAG 16777250
+
+typedef struct {
+    uint16_t _num_slots; /* number of virtual method slots (excluding drop), including reserved gaps */
+    uint16_t _reserved1; /* must be zero */
+    uint32_t _reserved2; /* must be zero */
+    /* Releases transferred user_data exactly once; never called for borrowed parameters. */
+    void (*drop)(void* self_data);
+    /* On success, return 0 and leave *err_out NULL.
+     * On error, return one of the KrunDisplayBackendError result constants and either
+     * store an owned KrunDisplayBackendError for that result in *err_out or, for a
+     * payload-free error, leave *err_out NULL. */
+    KrunResult (*configure_scanout)(void* self_data, uint32_t scanout_id, uint32_t display_width, uint32_t display_height, uint32_t width, uint32_t height, uint32_t format, KrunError* err_out);
+    /* On success, return 0 and leave *err_out NULL.
+     * On error, return one of the KrunDisplayBackendError result constants and either
+     * store an owned KrunDisplayBackendError for that result in *err_out or, for a
+     * payload-free error, leave *err_out NULL. */
+    KrunResult (*disable_scanout)(void* self_data, uint32_t scanout_id, KrunError* err_out);
+    /* On success, return 0, write *result, and leave *err_out NULL.
+     * On error, return one of the KrunDisplayBackendError result constants and either
+     * store an owned KrunDisplayBackendError for that result in *err_out or, for a
+     * payload-free error, leave *err_out NULL. */
+    KrunResult (*alloc_frame)(void* self_data, uint32_t scanout_id, uint32_t* result, KrunError* err_out);
+    /* On success, return 0, write *result, and leave *err_out NULL.
+     * On error, return one of the KrunDisplayBackendError result constants and either
+     * store an owned KrunDisplayBackendError for that result in *err_out or, for a
+     * payload-free error, leave *err_out NULL. */
+    KrunResult (*frame_buffer)(void* self_data, uint32_t frame_id, KrunBytesMut* result, KrunError* err_out);
+    /* On success, return 0 and leave *err_out NULL.
+     * On error, return one of the KrunDisplayBackendError result constants and either
+     * store an owned KrunDisplayBackendError for that result in *err_out or, for a
+     * payload-free error, leave *err_out NULL. */
+    KrunResult (*present_frame)(void* self_data, uint32_t scanout_id, uint32_t frame_id, const KrunRect* damage_area, KrunError* err_out);
+    void (*discard_frame)(void* self_data, uint32_t _frame_id);
+    /* On success, return 0, write *result, and leave *err_out NULL.
+     * On error, return one of the KrunDisplayBackendError result constants and either
+     * store an owned KrunDisplayBackendError for that result in *err_out or, for a
+     * payload-free error, leave *err_out NULL. */
+    KrunResult (*import_dmabuf)(void* self_data, const KrunDmabufExport* dmabuf, uint32_t* result, KrunError* err_out);
+    /* On success, return 0 and leave *err_out NULL.
+     * On error, return one of the KrunDisplayBackendError result constants and either
+     * store an owned KrunDisplayBackendError for that result in *err_out or, for a
+     * payload-free error, leave *err_out NULL. */
+    KrunResult (*unref_dmabuf)(void* self_data, uint32_t dmabuf_id, KrunError* err_out);
+    /* On success, return 0 and leave *err_out NULL.
+     * On error, return one of the KrunDisplayBackendError result constants and either
+     * store an owned KrunDisplayBackendError for that result in *err_out or, for a
+     * payload-free error, leave *err_out NULL. */
+    KrunResult (*configure_scanout_dmabuf)(void* self_data, uint32_t scanout_id, uint32_t display_width, uint32_t display_height, uint32_t dmabuf_id, const KrunRect* src_rect, KrunError* err_out);
+    /* On success, return 0 and leave *err_out NULL.
+     * On error, return one of the KrunDisplayBackendError result constants and either
+     * store an owned KrunDisplayBackendError for that result in *err_out or, for a
+     * payload-free error, leave *err_out NULL. */
+    KrunResult (*present_dmabuf)(void* self_data, uint32_t scanout_id, const KrunRect* damage_area, KrunError* err_out);
+} KrunDisplayBackendImplVtable;
+
+/* DisplayBackendImpl (dispatch) ------------------------------------- */
+
+/**
+ * Configures or reconfigures a scanout.
+ *
+ * `width` and `height` describe the scanout, `display_width` and
+ * `display_height` the display's preferred mode.
+ */
+KrunResult krun_display_backend_impl_configure_scanout(KrunDisplayBackendImpl handle, uint32_t scanout_id, uint32_t display_width, uint32_t display_height, uint32_t width, uint32_t height, uint32_t format, KrunError* err_out);
+typedef KrunResult (*krun_display_backend_impl_configure_scanout_fn)(KrunDisplayBackendImpl handle, uint32_t scanout_id, uint32_t display_width, uint32_t display_height, uint32_t width, uint32_t height, uint32_t format, KrunError* err_out);
+/** Disables a scanout and releases any state attached to it. */
+KrunResult krun_display_backend_impl_disable_scanout(KrunDisplayBackendImpl handle, uint32_t scanout_id, KrunError* err_out);
+typedef KrunResult (*krun_display_backend_impl_disable_scanout_fn)(KrunDisplayBackendImpl handle, uint32_t scanout_id, KrunError* err_out);
+/**
+ * Allocates a frame for `scanout_id` and returns its ID.
+ *
+ * The ID is opaque to the caller and stays valid until the frame is
+ * presented or discarded.
+ */
+KrunResult krun_display_backend_impl_alloc_frame(KrunDisplayBackendImpl handle, uint32_t scanout_id, uint32_t* result, KrunError* err_out);
+typedef KrunResult (*krun_display_backend_impl_alloc_frame_fn)(KrunDisplayBackendImpl handle, uint32_t scanout_id, uint32_t* result, KrunError* err_out);
+/**
+ * Returns the writable buffer for `frame_id`.
+ *
+ * The returned buffer stays exclusively borrowed by the caller until the
+ * frame is presented or discarded.
+ */
+KrunResult krun_display_backend_impl_frame_buffer(KrunDisplayBackendImpl handle, uint32_t frame_id, KrunBytesMut* result, KrunError* err_out);
+typedef KrunResult (*krun_display_backend_impl_frame_buffer_fn)(KrunDisplayBackendImpl handle, uint32_t frame_id, KrunBytesMut* result, KrunError* err_out);
+/**
+ * Presents the frame identified by `frame_id` on `scanout_id` and releases it.
+ *
+ * The frame's buffer must not be written after this call.
+ */
+KrunResult krun_display_backend_impl_present_frame(KrunDisplayBackendImpl handle, uint32_t scanout_id, uint32_t frame_id, const KrunRect* damage_area, KrunError* err_out);
+typedef KrunResult (*krun_display_backend_impl_present_frame_fn)(KrunDisplayBackendImpl handle, uint32_t scanout_id, uint32_t frame_id, const KrunRect* damage_area, KrunError* err_out);
+/**
+ * Releases the frame identified by `frame_id` without presenting it.
+ *
+ * The consumer calls this when filling a frame failed, so the backend can
+ * recycle the buffer instead of leaking it. Doing nothing is sound: an
+ * unreleased frame is reclaimed on the next allocation for that scanout or
+ * when the backend is dropped.
+ */
+void krun_display_backend_impl_discard_frame(KrunDisplayBackendImpl handle, uint32_t _frame_id);
+typedef void (*krun_display_backend_impl_discard_frame_fn)(KrunDisplayBackendImpl handle, uint32_t _frame_id);
+/**
+ * Imports a dmabuf and returns an id that stays valid until
+ * [`DisplayBackendImpl::unref_dmabuf`].
+ *
+ * Several imports may be alive at once. Ownership of the fds named by
+ * `dmabuf.n_planes` transfers only when the import succeeds; on error the
+ * caller keeps them and closes them itself.
+ */
+KrunResult krun_display_backend_impl_import_dmabuf(KrunDisplayBackendImpl handle, const KrunDmabufExport* dmabuf, uint32_t* result, KrunError* err_out);
+typedef KrunResult (*krun_display_backend_impl_import_dmabuf_fn)(KrunDisplayBackendImpl handle, const KrunDmabufExport* dmabuf, uint32_t* result, KrunError* err_out);
+/** Releases an imported dmabuf. */
+KrunResult krun_display_backend_impl_unref_dmabuf(KrunDisplayBackendImpl handle, uint32_t dmabuf_id, KrunError* err_out);
+typedef KrunResult (*krun_display_backend_impl_unref_dmabuf_fn)(KrunDisplayBackendImpl handle, uint32_t dmabuf_id, KrunError* err_out);
+/** Attaches an imported dmabuf to a scanout. */
+KrunResult krun_display_backend_impl_configure_scanout_dmabuf(KrunDisplayBackendImpl handle, uint32_t scanout_id, uint32_t display_width, uint32_t display_height, uint32_t dmabuf_id, const KrunRect* src_rect, KrunError* err_out);
+typedef KrunResult (*krun_display_backend_impl_configure_scanout_dmabuf_fn)(KrunDisplayBackendImpl handle, uint32_t scanout_id, uint32_t display_width, uint32_t display_height, uint32_t dmabuf_id, const KrunRect* src_rect, KrunError* err_out);
+/** Presents the dmabuf currently attached to `scanout_id`. */
+KrunResult krun_display_backend_impl_present_dmabuf(KrunDisplayBackendImpl handle, uint32_t scanout_id, const KrunRect* damage_area, KrunError* err_out);
+typedef KrunResult (*krun_display_backend_impl_present_dmabuf_fn)(KrunDisplayBackendImpl handle, uint32_t scanout_id, const KrunRect* damage_area, KrunError* err_out);
+void krun_display_backend_impl_destroy(KrunDisplayBackendImpl handle);
+typedef void (*krun_display_backend_impl_destroy_fn)(KrunDisplayBackendImpl handle);
 
 /* KrunInputQueryConfigVtable ---------------------------------------- */
 
@@ -1225,6 +1445,10 @@ typedef void (*krun_pci_device_manager_add_fn)(KrunPciDeviceManager handle, Krun
 #endif
 #if !(defined(KRUN_CFG_FEATURE_TEE))
 #endif
+uint32_t krun_display_backend_error_code(KrunDisplayBackendError handle);
+typedef uint32_t (*krun_display_backend_error_code_fn)(KrunDisplayBackendError handle);
+void krun_display_backend_error_message(KrunDisplayBackendError handle, KrunPushStr writer /* mutable borrowed callback; call-scoped */);
+typedef void (*krun_display_backend_error_message_fn)(KrunDisplayBackendError handle, KrunPushStr writer /* mutable borrowed callback; call-scoped */);
 uint32_t krun_input_backend_error_code(KrunInputBackendError handle);
 typedef uint32_t (*krun_input_backend_error_code_fn)(KrunInputBackendError handle);
 void krun_input_backend_error_message(KrunInputBackendError handle, KrunPushStr writer /* mutable borrowed callback; call-scoped */);

@@ -75,6 +75,29 @@ pub use devices::virtio::port_io;
 
 // Compiled whenever the FFI bridge is built, because the callback vocabulary
 // is part of the exported C ABI; `input` additionally builds the device.
+// Workaround for the pinned ffier: defaulted trait methods bake
+// `$crate::__ffier_default_<Trait>_<method>` into the vtable mapping, and
+// `$crate` resolves at this registration site rather than in the crate that
+// owns the helpers. See ffier task `cross-crate-default-methods.md`; drop this
+// block once that lands.
+#[cfg(feature = "ffi")]
+pub use krun_display::{
+    __ffier_default_DisplayBackendImpl_configure_scanout_dmabuf,
+    __ffier_default_DisplayBackendImpl_discard_frame,
+    __ffier_default_DisplayBackendImpl_import_dmabuf,
+    __ffier_default_DisplayBackendImpl_present_dmabuf,
+    __ffier_default_DisplayBackendImpl_unref_dmabuf,
+};
+
+// Compiled whenever the FFI bridge is built, because the callback vocabulary
+// is part of the exported C ABI; `gpu`/`vhost-user` additionally build the
+// devices.
+#[cfg(any(feature = "gpu", feature = "vhost-user", feature = "ffi"))]
+pub use krun_display::{
+    DisplayBackendError, DisplayBackendFactory, DisplayBackendImpl, DisplayBackendInstance,
+    DmabufExport, DmabufPlane, Rect, ResourceFormat,
+};
+
 #[cfg(any(feature = "input", feature = "ffi"))]
 pub use krun_input::{
     InputAbsInfo, InputBackendError, InputDeviceIds, InputEvent, InputEventType, InputEventsImpl,
@@ -152,6 +175,18 @@ ffier::library_definition!("krun", library_tag = 1,
     // The input callback vocabulary is part of the C ABI whenever the bridge
     // is built, independent of whether the input device itself is compiled in.
     // `InputDevice` below keeps its own `input` gate.
+    // The display callback vocabulary is part of the C ABI whenever the bridge
+    // is built, independent of whether the GPU or vhost-user devices are
+    // compiled in.
+    krun_display::DisplayBackendError = 32,
+    Error for krun_display::DisplayBackendError,
+    trait krun_display::DisplayBackendFactory = 33,
+    trait krun_display::DisplayBackendImpl = 34,
+    value krun_display::Rect,
+    value krun_display::DmabufPlane,
+    value krun_display::DmabufExport,
+    enum krun_display::ResourceFormat,
+    krun_display::DisplayBackendInstance = 35,
     krun_input::InputBackendError = 29,
     Error for krun_input::InputBackendError,
     trait krun_input::InputQueryConfig = 30,
