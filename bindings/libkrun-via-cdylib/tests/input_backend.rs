@@ -1,7 +1,7 @@
 #![cfg(unix)]
 
 use ffier::{FFIER_RESULT_SUCCESS, FfierMutBytes, FfierResult};
-use libkrun_via_libc::{
+use libkrun_via_cdylib::{
     self as krun, FfiType, InputAbsInfo, InputBackendError, InputDevice, InputDeviceIds,
     InputEvent, InputEventsImpl, InputQueryConfig,
 };
