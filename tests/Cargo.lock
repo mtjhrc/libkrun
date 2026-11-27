@@ -631,7 +631,7 @@ dependencies = [
  "anyhow",
  "ffier",
  "ffier-gen-rust-client",
- "libkrun-via-libc",
+ "libkrun-via-cdylib",
  "pkg-config",
 ]
 
@@ -759,7 +759,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "libkrun-via-libc"
+name = "libkrun-via-cdylib"
 version = "2.0.0-dev"
 dependencies = [
  "bitflags 2.13.1",
@@ -1196,7 +1196,7 @@ dependencies = [
  "krun-init-blob",
  "krun-init-blob-via-cdylib",
  "libkrun",
- "libkrun-via-libc",
+ "libkrun-via-cdylib",
  "libloading",
  "macros",
  "nix 0.29.0",
