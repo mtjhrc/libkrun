@@ -492,6 +492,14 @@
       },
       "type_tag": 16777243
     },
+    "Self": {
+      "kind": {
+        "primitive": {
+          "c_type": "void"
+        }
+      },
+      "bless": "replaces_self"
+    },
     "SyncMode": {
       "kind": {
         "enum": {
@@ -1661,7 +1669,7 @@
           ],
           "ret": {
             "return_kind": "value",
-            "type": "NitroConfig"
+            "type": "Self"
           },
           "ffi_name": "krun_nitro_config_rootfs"
         },
@@ -1678,7 +1686,7 @@
           ],
           "ret": {
             "return_kind": "value",
-            "type": "NitroConfig"
+            "type": "Self"
           },
           "ffi_name": "krun_nitro_config_exec_path"
         },
@@ -1695,7 +1703,7 @@
           ],
           "ret": {
             "return_kind": "value",
-            "type": "NitroConfig"
+            "type": "Self"
           },
           "ffi_name": "krun_nitro_config_args"
         },
@@ -1712,7 +1720,7 @@
           ],
           "ret": {
             "return_kind": "value",
-            "type": "NitroConfig"
+            "type": "Self"
           },
           "ffi_name": "krun_nitro_config_env"
         },
@@ -1729,7 +1737,7 @@
           ],
           "ret": {
             "return_kind": "value",
-            "type": "NitroConfig"
+            "type": "Self"
           },
           "ffi_name": "krun_nitro_config_workdir"
         },
@@ -1746,7 +1754,7 @@
           ],
           "ret": {
             "return_kind": "value",
-            "type": "NitroConfig"
+            "type": "Self"
           },
           "ffi_name": "krun_nitro_config_rlimits"
         },
@@ -1763,7 +1771,7 @@
           ],
           "ret": {
             "return_kind": "value",
-            "type": "NitroConfig"
+            "type": "Self"
           },
           "ffi_name": "krun_nitro_config_console_output"
         },
@@ -1779,7 +1787,7 @@
           ],
           "ret": {
             "return_kind": "value",
-            "type": "NitroConfig"
+            "type": "Self"
           },
           "ffi_name": "krun_nitro_config_net_fd"
         },
@@ -1795,7 +1803,7 @@
           ],
           "ret": {
             "return_kind": "value",
-            "type": "NitroConfig"
+            "type": "Self"
           },
           "ffi_name": "krun_nitro_config_debug"
         }
@@ -1835,13 +1843,10 @@
           "ret": {
             "return_kind": "result",
             "ok": {
-              "type": "VmmBuilder",
-              "type_args": [
-                "vmm"
-              ]
+              "type": "Self"
             },
             "err_type": "VmmError",
-            "c_convention": "handle_or_null"
+            "c_convention": "out_param"
           },
           "ffi_name": "krun_vmm_builder_vcpus"
         },
@@ -1858,13 +1863,10 @@
           "ret": {
             "return_kind": "result",
             "ok": {
-              "type": "VmmBuilder",
-              "type_args": [
-                "vmm"
-              ]
+              "type": "Self"
             },
             "err_type": "VmmError",
-            "c_convention": "handle_or_null"
+            "c_convention": "out_param"
           },
           "ffi_name": "krun_vmm_builder_ram_mib"
         },
@@ -1880,10 +1882,7 @@
           ],
           "ret": {
             "return_kind": "value",
-            "type": "VmmBuilder",
-            "type_args": [
-              "vmm"
-            ]
+            "type": "Self"
           },
           "ffi_name": "krun_vmm_builder_payload"
         },
@@ -1907,10 +1906,7 @@
           ],
           "ret": {
             "return_kind": "value",
-            "type": "VmmBuilder",
-            "type_args": [
-              "vmm"
-            ]
+            "type": "Self"
           },
           "ffi_name": "krun_vmm_builder_devices"
         },
@@ -1927,10 +1923,7 @@
           ],
           "ret": {
             "return_kind": "value",
-            "type": "VmmBuilder",
-            "type_args": [
-              "vmm"
-            ]
+            "type": "Self"
           },
           "ffi_name": "krun_vmm_builder_set_kernel_console"
         },
@@ -1970,13 +1963,10 @@
           "ret": {
             "return_kind": "result",
             "ok": {
-              "type": "VmmBuilder",
-              "type_args": [
-                "vmm"
-              ]
+              "type": "Self"
             },
             "err_type": "VmmError",
-            "c_convention": "handle_or_null"
+            "c_convention": "out_param"
           },
           "ffi_name": "krun_vmm_builder_add_serial_console",
           "cfg": {
@@ -2019,13 +2009,10 @@
           "ret": {
             "return_kind": "result",
             "ok": {
-              "type": "VmmBuilder",
-              "type_args": [
-                "vmm"
-              ]
+              "type": "Self"
             },
             "err_type": "VmmError",
-            "c_convention": "handle_or_null"
+            "c_convention": "out_param"
           },
           "ffi_name": "krun_vmm_builder_add_serial_console",
           "cfg": {
@@ -2045,10 +2032,7 @@
           ],
           "ret": {
             "return_kind": "value",
-            "type": "VmmBuilder",
-            "type_args": [
-              "vmm"
-            ]
+            "type": "Self"
           },
           "ffi_name": "krun_vmm_builder_nested_virt"
         },
@@ -2074,10 +2058,7 @@
           ],
           "ret": {
             "return_kind": "value",
-            "type": "VmmBuilder",
-            "type_args": [
-              "vmm"
-            ]
+            "type": "Self"
           },
           "ffi_name": "krun_vmm_builder_reset_exit_code"
         },
@@ -2101,13 +2082,10 @@
           "ret": {
             "return_kind": "result",
             "ok": {
-              "type": "VmmBuilder",
-              "type_args": [
-                "vmm"
-              ]
+              "type": "Self"
             },
             "err_type": "VmmError",
-            "c_convention": "handle_or_null"
+            "c_convention": "out_param"
           },
           "ffi_name": "krun_vmm_builder_invariant_tsc"
         },
@@ -2124,13 +2102,10 @@
           "ret": {
             "return_kind": "result",
             "ok": {
-              "type": "VmmBuilder",
-              "type_args": [
-                "vmm"
-              ]
+              "type": "Self"
             },
             "err_type": "VmmError",
-            "c_convention": "handle_or_null"
+            "c_convention": "out_param"
           },
           "ffi_name": "krun_vmm_builder_split_irqchip"
         },
@@ -2155,13 +2130,10 @@
           "ret": {
             "return_kind": "result",
             "ok": {
-              "type": "VmmBuilder",
-              "type_args": [
-                "vmm"
-              ]
+              "type": "Self"
             },
             "err_type": "VmmError",
-            "c_convention": "handle_or_null"
+            "c_convention": "out_param"
           },
           "ffi_name": "krun_vmm_builder_transparent_huge_pages"
         },
@@ -2185,13 +2157,10 @@
           "ret": {
             "return_kind": "result",
             "ok": {
-              "type": "VmmBuilder",
-              "type_args": [
-                "vmm"
-              ]
+              "type": "Self"
             },
             "err_type": "VmmError",
-            "c_convention": "handle_or_null"
+            "c_convention": "out_param"
           },
           "ffi_name": "krun_vmm_builder_acpi"
         },
@@ -2208,10 +2177,7 @@
           ],
           "ret": {
             "return_kind": "value",
-            "type": "VmmBuilder",
-            "type_args": [
-              "vmm"
-            ]
+            "type": "Self"
           },
           "ffi_name": "krun_vmm_builder_add_smbios_oem_string"
         },
@@ -2234,10 +2200,7 @@
           ],
           "ret": {
             "return_kind": "value",
-            "type": "VmmBuilder",
-            "type_args": [
-              "vmm"
-            ]
+            "type": "Self"
           },
           "ffi_name": "krun_vmm_builder_shutdown_support"
         },
@@ -3064,7 +3027,7 @@
           ],
           "ret": {
             "return_kind": "value",
-            "type": "DisplayInfoBuilder"
+            "type": "Self"
           },
           "ffi_name": "krun_display_info_builder_edid"
         },
@@ -3080,7 +3043,7 @@
           ],
           "ret": {
             "return_kind": "value",
-            "type": "DisplayInfoBuilder"
+            "type": "Self"
           },
           "ffi_name": "krun_display_info_builder_dpi"
         },
@@ -3101,7 +3064,7 @@
           ],
           "ret": {
             "return_kind": "value",
-            "type": "DisplayInfoBuilder"
+            "type": "Self"
           },
           "ffi_name": "krun_display_info_builder_physical_size"
         },
@@ -3117,7 +3080,7 @@
           ],
           "ret": {
             "return_kind": "value",
-            "type": "DisplayInfoBuilder"
+            "type": "Self"
           },
           "ffi_name": "krun_display_info_builder_refresh_rate"
         },
@@ -3147,10 +3110,10 @@
           "ret": {
             "return_kind": "result",
             "ok": {
-              "type": "DisplayInfoBuilder"
+              "type": "Self"
             },
             "err_type": "VmmError",
-            "c_convention": "handle_or_null"
+            "c_convention": "out_param"
           },
           "ffi_name": "krun_display_info_builder_edid_name"
         }
@@ -3518,7 +3481,7 @@
           ],
           "ret": {
             "return_kind": "value",
-            "type": "GpuDevice"
+            "type": "Self"
           },
           "ffi_name": "krun_gpu_device_shm_size"
         },

@@ -16,7 +16,7 @@ use super::virtio_gpu::GpuBackendConfig;
 use super::worker::Worker;
 use crate::display::DisplayInfo;
 use crate::virtio::InterruptTransport;
-use krun_display::DisplayBackend;
+use krun_display::DisplayBackendFactory;
 #[cfg(target_os = "macos")]
 use utils::worker_message::WorkerMessage;
 
@@ -44,7 +44,7 @@ pub struct Gpu {
     map_sender: Sender<WorkerMessage>,
     export_table: Option<ExportTable>,
     displays: Box<[DisplayInfo]>,
-    display_backend: DisplayBackend<'static>,
+    display_backend: Option<Box<dyn DisplayBackendFactory>>,
     blob_alignment: u32,
 }
 
@@ -52,7 +52,7 @@ impl Gpu {
     pub fn new(
         backend_config: GpuBackendConfig,
         displays: Box<[DisplayInfo]>,
-        display_backend: DisplayBackend<'static>,
+        display_backend: Box<dyn DisplayBackendFactory>,
         #[cfg(target_os = "macos")] map_sender: Sender<WorkerMessage>,
     ) -> super::Result<Gpu> {
         Ok(Gpu {
@@ -66,7 +66,7 @@ impl Gpu {
             map_sender,
             export_table: None,
             displays,
-            display_backend,
+            display_backend: Some(display_backend),
             // Blobs are mapped into the guest in host pages, which can be
             // larger than the guest's (16 KiB on Apple silicon).
             blob_alignment: unsafe { libc::sysconf(libc::_SC_PAGESIZE) } as u32,
@@ -235,7 +235,9 @@ impl VirtioDevice for Gpu {
             self.map_sender.clone(),
             self.export_table.take(),
             self.displays.clone(),
-            self.display_backend,
+            self.display_backend
+                .take()
+                .ok_or(ActivateError::BadActivate)?,
         );
         worker.run(backend_config);
 
@@ -258,14 +260,13 @@ impl VirtioDevice for Gpu {
 mod tests {
     use super::*;
     use crate::display::NoopDisplayBackend;
-    use krun_display::IntoDisplayBackend;
 
     #[test]
     fn blob_alignment_offered() {
         let gpu = Gpu::new(
             GpuBackendConfig::default(),
             Box::new([]),
-            NoopDisplayBackend::into_display_backend(None),
+            Box::new(NoopDisplayBackend),
             #[cfg(target_os = "macos")]
             crossbeam_channel::unbounded().0,
         )

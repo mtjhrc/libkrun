@@ -151,6 +151,14 @@
       },
       "bless": "raw_fd"
     },
+    "Self": {
+      "kind": {
+        "primitive": {
+          "c_type": "void"
+        }
+      },
+      "bless": "replaces_self"
+    },
     "VsockDevice": {
       "kind": {
         "foreign_handle": {
@@ -360,7 +368,7 @@
           ],
           "ret": {
             "return_kind": "value",
-            "type": "Builder"
+            "type": "Self"
           },
           "ffi_name": "krun_init_builder_arg"
         },
@@ -392,7 +400,7 @@
           ],
           "ret": {
             "return_kind": "value",
-            "type": "Builder"
+            "type": "Self"
           },
           "ffi_name": "krun_init_builder_args"
         },
@@ -412,7 +420,7 @@
           ],
           "ret": {
             "return_kind": "value",
-            "type": "Builder"
+            "type": "Self"
           },
           "ffi_name": "krun_init_builder_env_var"
         },
@@ -444,7 +452,7 @@
           ],
           "ret": {
             "return_kind": "value",
-            "type": "Builder"
+            "type": "Self"
           },
           "ffi_name": "krun_init_builder_env"
         },
@@ -464,7 +472,7 @@
           ],
           "ret": {
             "return_kind": "value",
-            "type": "Builder"
+            "type": "Self"
           },
           "ffi_name": "krun_init_builder_workdir"
         },
@@ -496,7 +504,7 @@
           ],
           "ret": {
             "return_kind": "value",
-            "type": "Builder"
+            "type": "Self"
           },
           "ffi_name": "krun_init_builder_mount"
         },
@@ -516,7 +524,7 @@
           ],
           "ret": {
             "return_kind": "value",
-            "type": "Builder"
+            "type": "Self"
           },
           "ffi_name": "krun_init_builder_rlimit"
         },
@@ -548,7 +556,7 @@
           ],
           "ret": {
             "return_kind": "value",
-            "type": "Builder"
+            "type": "Self"
           },
           "ffi_name": "krun_init_builder_rlimits"
         },
@@ -567,7 +575,7 @@
           ],
           "ret": {
             "return_kind": "value",
-            "type": "Builder"
+            "type": "Self"
           },
           "ffi_name": "krun_init_builder_dhcp"
         },
@@ -588,7 +596,7 @@
           ],
           "ret": {
             "return_kind": "value",
-            "type": "Builder"
+            "type": "Self"
           },
           "ffi_name": "krun_init_builder_dhcp_renew"
         },
@@ -616,7 +624,7 @@
           ],
           "ret": {
             "return_kind": "value",
-            "type": "Builder"
+            "type": "Self"
           },
           "ffi_name": "krun_init_builder_control_socket",
           "cfg": {
@@ -638,7 +646,7 @@
           ],
           "ret": {
             "return_kind": "value",
-            "type": "Builder"
+            "type": "Self"
           },
           "ffi_name": "krun_init_builder_control_vsock_port",
           "cfg": {
@@ -675,7 +683,7 @@
           ],
           "ret": {
             "return_kind": "value",
-            "type": "Builder"
+            "type": "Self"
           },
           "ffi_name": "krun_init_builder_set_root_disk_remount"
         },
@@ -881,7 +889,7 @@
           ],
           "ret": {
             "return_kind": "value",
-            "type": "ExecRequest"
+            "type": "Self"
           },
           "ffi_name": "krun_init_exec_request_arg"
         },
@@ -902,7 +910,7 @@
           ],
           "ret": {
             "return_kind": "value",
-            "type": "ExecRequest"
+            "type": "Self"
           },
           "ffi_name": "krun_init_exec_request_env_var"
         },
@@ -922,7 +930,7 @@
           ],
           "ret": {
             "return_kind": "value",
-            "type": "ExecRequest"
+            "type": "Self"
           },
           "ffi_name": "krun_init_exec_request_cwd"
         },
@@ -938,7 +946,7 @@
           ],
           "ret": {
             "return_kind": "value",
-            "type": "ExecRequest"
+            "type": "Self"
           },
           "ffi_name": "krun_init_exec_request_uid"
         },
@@ -954,7 +962,7 @@
           ],
           "ret": {
             "return_kind": "value",
-            "type": "ExecRequest"
+            "type": "Self"
           },
           "ffi_name": "krun_init_exec_request_gid"
         },
@@ -973,7 +981,7 @@
           ],
           "ret": {
             "return_kind": "value",
-            "type": "ExecRequest"
+            "type": "Self"
           },
           "ffi_name": "krun_init_exec_request_additional_gid"
         },
@@ -989,7 +997,7 @@
           ],
           "ret": {
             "return_kind": "value",
-            "type": "ExecRequest"
+            "type": "Self"
           },
           "ffi_name": "krun_init_exec_request_umask"
         },
@@ -1014,7 +1022,7 @@
           ],
           "ret": {
             "return_kind": "value",
-            "type": "ExecRequest"
+            "type": "Self"
           },
           "ffi_name": "krun_init_exec_request_window_size"
         }

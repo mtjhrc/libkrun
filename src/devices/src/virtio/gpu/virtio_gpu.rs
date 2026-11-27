@@ -21,9 +21,7 @@ use super::protocol::{
 use crate::virtio::CrossDomainChannel;
 #[cfg(target_os = "macos")]
 use crossbeam_channel::{Sender, unbounded};
-use krun_display::{
-    DisplayBackend, DisplayBackendBasicFramebuffer, DisplayBackendInstance, Rect, ResourceFormat,
-};
+use krun_display::{DisplayBackendFactory, DisplayBackendInstance, Rect, ResourceFormat};
 use libc::c_void;
 #[cfg(any(
     all(target_os = "linux", feature = "virgl_resource_map2"),
@@ -451,7 +449,7 @@ impl VirtioGpu {
         #[cfg(target_os = "macos")] map_sender: Sender<WorkerMessage>,
         export_table: Option<ExportTable>,
         displays: Box<[DisplayInfo]>,
-        display_backend: DisplayBackend,
+        display_backend: &mut dyn DisplayBackendFactory,
     ) -> Self {
         let fence_state = Arc::new(Mutex::new(Default::default()));
 
@@ -479,7 +477,7 @@ impl VirtioGpu {
         };
 
         let display_backend = display_backend
-            .create_instance()
+            .create()
             .expect("Failed to create display backend instance!");
 
         Self {
@@ -676,12 +674,20 @@ impl VirtioGpu {
             let Some(Some(scanout)) = self.scanouts.get(scanout_id as usize) else {
                 continue;
             };
-            let (frame_id, buffer) = self.display_backend.alloc_frame(scanout_id)?;
-            let read = Self::read_2d_resource(&mut self.rutabaga, resource, scanout, buffer);
-            // Present the frame even if the read failed: the display API has no
-            // way to release it, and a backend may not hand out another one.
-            self.display_backend
-                .present_frame(scanout_id, frame_id, Some(&rect))?;
+            let frame = self.display_backend.alloc_frame(scanout_id)?;
+            let read = {
+                let buffer = self.display_backend.frame_buffer(frame)?;
+                Self::read_2d_resource(&mut self.rutabaga, resource, scanout, buffer)
+            };
+            if read.is_err() {
+                // Release the frame instead of presenting a half-written
+                // buffer; the backend is free to ignore this and reclaim the
+                // frame on the next allocation.
+                self.display_backend.discard_frame(frame);
+            } else {
+                self.display_backend
+                    .present_frame(scanout_id, frame, Some(&rect))?;
+            }
             if let Err(e) = read {
                 log::error!("Failed to read resource {resource_id} for scanout {scanout_id}: {e}");
                 return Err(ErrUnspec);
