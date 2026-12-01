@@ -1245,10 +1245,7 @@ impl VhostUserDevice {
             offset: 0,
         }; 4];
         let dmabuf_export = DmabufExport {
-            plane0: planes[0],
-            plane1: planes[1],
-            plane2: planes[2],
-            plane3: planes[3],
+            planes,
             n_planes: 1,
             width: scanout.fd_width,
             height: scanout.fd_height,

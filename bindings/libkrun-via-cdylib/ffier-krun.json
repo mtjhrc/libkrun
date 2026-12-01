@@ -3984,20 +3984,9 @@
       "c_name": "KrunDmabufExport",
       "fields": [
         {
-          "name": "plane0",
-          "type": "DmabufPlane"
-        },
-        {
-          "name": "plane1",
-          "type": "DmabufPlane"
-        },
-        {
-          "name": "plane2",
-          "type": "DmabufPlane"
-        },
-        {
-          "name": "plane3",
-          "type": "DmabufPlane"
+          "name": "planes",
+          "type": "DmabufPlane",
+          "array_len": 4
         },
         {
           "name": "n_planes",
