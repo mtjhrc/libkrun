@@ -35,3 +35,9 @@ pub mod sm;
 pub mod syscall;
 pub mod time;
 pub mod worker_message;
+
+// Re-exports the definition-site helpers of `EventRx`, which ffier's metadata
+// names by this crate's root, so another crate can register it.
+#[cfg(all(feature = "ffi", unix))]
+#[ffier::reexport]
+pub use event::EventRx;
