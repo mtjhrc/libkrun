@@ -130,10 +130,7 @@ pub struct DmabufPlane {
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 #[repr(C)]
 pub struct DmabufExport {
-    pub plane0: DmabufPlane,
-    pub plane1: DmabufPlane,
-    pub plane2: DmabufPlane,
-    pub plane3: DmabufPlane,
+    pub planes: [DmabufPlane; 4],
     pub n_planes: u32,
     pub width: u32,
     pub height: u32,
@@ -144,9 +141,8 @@ pub struct DmabufExport {
 impl DmabufExport {
     /// The planes named by [`DmabufExport::n_planes`], in order.
     pub fn planes(&self) -> impl Iterator<Item = &DmabufPlane> {
-        let planes = [&self.plane0, &self.plane1, &self.plane2, &self.plane3];
-        let n_planes = (self.n_planes as usize).min(planes.len());
-        planes.into_iter().take(n_planes)
+        let n_planes = (self.n_planes as usize).min(self.planes.len());
+        self.planes[..n_planes].iter()
     }
 }
 

@@ -167,10 +167,7 @@ typedef struct {
 } KrunDmabufPlane;
 
 typedef struct {
-    KrunDmabufPlane plane0;
-    KrunDmabufPlane plane1;
-    KrunDmabufPlane plane2;
-    KrunDmabufPlane plane3;
+    KrunDmabufPlane planes[4];
     uint32_t n_planes;
     uint32_t width;
     uint32_t height;
