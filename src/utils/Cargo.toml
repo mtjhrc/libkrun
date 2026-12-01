@@ -7,9 +7,14 @@ description = "Utility helpers for libkrun"
 license = "Apache-2.0"
 repository = "https://github.com/containers/libkrun"
 
+[features]
+# Marks builds that compile the exported C ABI, so annotations can be gated.
+ffi = ["dep:ffier"]
+
 [dependencies]
 bitflags = "1.2.0"
 log = "0.4.0"
+ffier = { workspace = true, optional = true }
 
 [target.'cfg(unix)'.dependencies]
 libc = ">=0.2.85"
