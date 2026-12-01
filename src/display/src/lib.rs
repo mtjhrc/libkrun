@@ -124,8 +124,8 @@ pub struct DmabufPlane {
 /// A dmabuf export descriptor.
 ///
 /// Four planes are carried inline, matching the kernel's limit, and
-/// [`DmabufExport::n_planes`] says how many are meaningful. Unused planes must
-/// be zeroed.
+/// [`DmabufExport::n_planes`] says how many are meaningful. The `fd` of an
+/// unused plane is -1.
 #[ffier::export]
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 #[repr(C)]
