@@ -688,6 +688,7 @@ name = "krun-display"
 version = "0.1.0"
 dependencies = [
  "ffier",
+ "krun-utils",
  "thiserror",
 ]
 
