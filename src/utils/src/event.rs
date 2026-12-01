@@ -53,13 +53,6 @@ impl<'a> EventRx<'a> {
     }
 }
 
-// Re-exported so a crate that registers this type in its `library_definition!`
-// can name the generated helper module. See ffier task
-// `cross-crate-trait-error-type-resolution.md`.
-#[cfg(feature = "ffi")]
-#[doc(hidden)]
-pub use _ffier_event_rx as __ffier_helper_event_rx;
-
 impl AsFd for EventRx<'_> {
     fn as_fd(&self) -> BorrowedFd<'_> {
         self.0
