@@ -702,13 +702,8 @@ fn build_overlay(window: &Window) -> Overlay {
 /// impls, and this code is compiled against the client.
 #[cfg(target_os = "linux")]
 pub fn planes(export: &DmabufExport) -> impl Iterator<Item = &krun::DmabufPlane> {
-    let all = [
-        &export.plane0,
-        &export.plane1,
-        &export.plane2,
-        &export.plane3,
-    ];
-    all.into_iter().take((export.n_planes as usize).min(4))
+    let n_planes = (export.n_planes as usize).min(export.planes.len());
+    export.planes[..n_planes].iter()
 }
 
 #[cfg(target_os = "linux")]
