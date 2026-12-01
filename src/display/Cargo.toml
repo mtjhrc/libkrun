@@ -9,3 +9,7 @@ repository = "https://github.com/containers/libkrun"
 [dependencies]
 ffier = { workspace = true }
 thiserror = "2.0.12"
+utils = { package = "krun-utils", version = "=0.1.0-2.0.0-dev", path = "../utils" }
+
+[features]
+ffi = ["utils/ffi"]
