@@ -1662,10 +1662,11 @@ void krun_error_message(KrunError handle, KrunPushStr writer /* mutable borrowed
 typedef void (*krun_error_message_fn)(KrunError handle, KrunPushStr writer /* mutable borrowed callback; call-scoped */);
 
 /**
- * The packed result constant for the error behind `handle`.
+ * The result constant of this error: its type tag and code packed into
+ * one value.
  *
  * # Safety
- * `handle` must point to a live handle holding a `Self`.
+ * `handle` must be a live handle of this error type.
  */
 uint64_t krun_error_result(KrunError handle);
 typedef uint64_t (*krun_error_result_fn)(KrunError handle);
