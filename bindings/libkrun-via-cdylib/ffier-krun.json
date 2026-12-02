@@ -460,7 +460,7 @@
     "RawHandle": {
       "kind": {
         "primitive": {
-          "c_type": "void *"
+          "c_type": "HANDLE"
         }
       },
       "bless": "raw_handle"
