@@ -1,4 +1,7 @@
 {
+  "metadata": {
+    "version": "0.4.0"
+  },
   "prefix": "krun",
   "primitives_prefix": "krun",
   "type_registry": {
@@ -5583,6 +5586,12 @@
         },
         {
           "name": "result",
+          "doc": [
+            " The packed result constant for the error behind `handle`.",
+            "",
+            " # Safety",
+            " `handle` must point to a live handle holding a `Self`."
+          ],
           "receiver": "none",
           "params": [],
           "ret": {
