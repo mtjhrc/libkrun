@@ -418,10 +418,11 @@ void krun_init_error_message(KrunInitError handle, KrunInitPushStr writer /* mut
 typedef void (*krun_init_error_message_fn)(KrunInitError handle, KrunInitPushStr writer /* mutable borrowed callback; call-scoped */);
 
 /**
- * The packed result constant for the error behind `handle`.
+ * The result constant of this error: its type tag and code packed into
+ * one value.
  *
  * # Safety
- * `handle` must point to a live handle holding a `Self`.
+ * `handle` must be a live handle of this error type.
  */
 uint64_t krun_init_error_result(KrunInitError handle);
 typedef uint64_t (*krun_init_error_result_fn)(KrunInitError handle);
