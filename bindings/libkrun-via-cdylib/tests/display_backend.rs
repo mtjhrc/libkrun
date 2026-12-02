@@ -131,16 +131,16 @@ fn generated_callbacks_cross_the_native_display_abi() {
         unsafe { Library::open(Some(&path), RTLD_NOW | RTLD_GLOBAL) }
             .unwrap_or_else(|error| panic!("failed to load {}: {error}", path.display()))
     });
-    krun::ffi::require(&[
-        krun::ffi::Symbol::KrunErrorNew,
-        krun::ffi::Symbol::KrunErrorDestroy,
-        krun::ffi::Symbol::KrunDisplayBackendFactoryDestroy,
-        krun::ffi::Symbol::KrunDisplayBackendInstanceConfigureScanout,
-        krun::ffi::Symbol::KrunDisplayBackendInstanceAllocFrame,
-        krun::ffi::Symbol::KrunDisplayBackendInstanceFrameBuffer,
-        krun::ffi::Symbol::KrunDisplayBackendInstancePresentFrame,
-        krun::ffi::Symbol::KrunDisplayBackendInstanceDiscardFrame,
-        krun::ffi::Symbol::KrunDisplayBackendInstanceDestroy,
+    krun::ffier::require(&[
+        krun::ffier::Symbol::KrunErrorNew,
+        krun::ffier::Symbol::KrunErrorDestroy,
+        krun::ffier::Symbol::KrunDisplayBackendFactoryDestroy,
+        krun::ffier::Symbol::KrunDisplayBackendInstanceConfigureScanout,
+        krun::ffier::Symbol::KrunDisplayBackendInstanceAllocFrame,
+        krun::ffier::Symbol::KrunDisplayBackendInstanceFrameBuffer,
+        krun::ffier::Symbol::KrunDisplayBackendInstancePresentFrame,
+        krun::ffier::Symbol::KrunDisplayBackendInstanceDiscardFrame,
+        krun::ffier::Symbol::KrunDisplayBackendInstanceDestroy,
     ])
     .unwrap();
 

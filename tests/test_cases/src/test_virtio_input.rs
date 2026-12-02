@@ -49,7 +49,7 @@ mod host {
     use crate::common::{build_init_config, setup_standard_devices};
     use crate::{ShouldRun, Test, TestSetup};
     #[cfg(feature = "dynamic-linking")]
-    use krun::{DeviceManager, ffi::Symbol};
+    use krun::{DeviceManager, ffier::Symbol};
     use krun::{
         InputAbsInfo, InputBackendError, InputDeviceIds, InputEvent, InputEventsImpl,
         InputQueryConfig,
