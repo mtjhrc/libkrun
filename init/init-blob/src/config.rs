@@ -12,8 +12,6 @@ use std::borrow::Cow;
 use crate::init_schema::ControlServerConfig;
 use crate::init_schema::{ConfigSchema, Mount};
 use crate::oci_schema::OciSchema;
-#[cfg(feature = "ffi")]
-use ffier::{FfiBorrow, FfiType};
 #[cfg(unix)]
 use krun_init_common::control::DEFAULT_VSOCK_PORT;
 
@@ -131,8 +129,8 @@ impl Config {
         vsock: &mut libkrun_via_cdylib::VsockDevice,
     ) -> Result<(), ApplyError> {
         if let Some(control) = &self.control {
-            libkrun_via_cdylib::ffi::require(&[
-                libkrun_via_cdylib::ffi::Symbol::KrunVsockDeviceAddUnixPort,
+            libkrun_via_cdylib::ffier::require(&[
+                libkrun_via_cdylib::ffier::Symbol::KrunVsockDeviceAddUnixPort,
             ])
             .map_err(|e| ApplyError::SymbolNotFound(e.to_string().into()))?;
             vsock.add_unix_port(control.vsock_port, &control.socket_path, true);
@@ -148,9 +146,9 @@ impl Config {
         overlay: &mut libkrun_via_cdylib::FsOverlay<'a>,
         payload: &mut libkrun_via_cdylib::Payload,
     ) -> Result<(), ApplyError> {
-        libkrun_via_cdylib::ffi::require(&[
-            libkrun_via_cdylib::ffi::Symbol::KrunFsOverlayAddFile,
-            libkrun_via_cdylib::ffi::Symbol::KrunPayloadAppendCmdline,
+        libkrun_via_cdylib::ffier::require(&[
+            libkrun_via_cdylib::ffier::Symbol::KrunFsOverlayAddFile,
+            libkrun_via_cdylib::ffier::Symbol::KrunPayloadAppendCmdline,
         ])
         .map_err(|e| ApplyError::SymbolNotFound(e.to_string().into()))?;
 

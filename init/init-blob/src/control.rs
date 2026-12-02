@@ -13,9 +13,6 @@ use std::time::Duration;
 use krun_init_common::client::{self, ClientError, Connection, Session, SessionIo};
 use krun_init_common::control::{ExecSpec, WindowSize};
 
-#[cfg(feature = "ffi")]
-use ffier::{FfiBorrow, FfiType};
-
 /// Error type for control server operations.
 #[derive(Debug, thiserror::Error)]
 #[cfg_attr(feature = "ffi", derive(ffier::FfiError))]

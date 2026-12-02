@@ -330,7 +330,7 @@ dependencies = [
 [[package]]
 name = "ffier"
 version = "0.3.1"
-source = "git+https://github.com/mtjhrc/ffier.git?rev=c35337f#c35337fd946391f7d7538b6e88ceec573af1b80a"
+source = "git+https://github.com/mtjhrc/ffier.git?rev=e217c33#e217c339ff9847d02ae291abdc4b11eba2f6958e"
 dependencies = [
  "ffier-bridge",
  "ffier-builtins",
@@ -341,7 +341,7 @@ dependencies = [
 [[package]]
 name = "ffier-bridge"
 version = "0.3.1"
-source = "git+https://github.com/mtjhrc/ffier.git?rev=c35337f#c35337fd946391f7d7538b6e88ceec573af1b80a"
+source = "git+https://github.com/mtjhrc/ffier.git?rev=e217c33#e217c339ff9847d02ae291abdc4b11eba2f6958e"
 dependencies = [
  "ffier-rt",
 ]
@@ -349,7 +349,7 @@ dependencies = [
 [[package]]
 name = "ffier-builtins"
 version = "0.3.1"
-source = "git+https://github.com/mtjhrc/ffier.git?rev=c35337f#c35337fd946391f7d7538b6e88ceec573af1b80a"
+source = "git+https://github.com/mtjhrc/ffier.git?rev=e217c33#e217c339ff9847d02ae291abdc4b11eba2f6958e"
 dependencies = [
  "ffier-impl",
  "ffier-rt",
@@ -358,7 +358,7 @@ dependencies = [
 [[package]]
 name = "ffier-gen-rust-client"
 version = "0.3.1"
-source = "git+https://github.com/mtjhrc/ffier.git?rev=c35337f#c35337fd946391f7d7538b6e88ceec573af1b80a"
+source = "git+https://github.com/mtjhrc/ffier.git?rev=e217c33#e217c339ff9847d02ae291abdc4b11eba2f6958e"
 dependencies = [
  "ffier-schema",
  "serde_json",
@@ -367,7 +367,7 @@ dependencies = [
 [[package]]
 name = "ffier-impl"
 version = "0.3.1"
-source = "git+https://github.com/mtjhrc/ffier.git?rev=c35337f#c35337fd946391f7d7538b6e88ceec573af1b80a"
+source = "git+https://github.com/mtjhrc/ffier.git?rev=e217c33#e217c339ff9847d02ae291abdc4b11eba2f6958e"
 dependencies = [
  "ffier-schema",
  "proc-macro2",
@@ -379,12 +379,12 @@ dependencies = [
 [[package]]
 name = "ffier-rt"
 version = "0.3.1"
-source = "git+https://github.com/mtjhrc/ffier.git?rev=c35337f#c35337fd946391f7d7538b6e88ceec573af1b80a"
+source = "git+https://github.com/mtjhrc/ffier.git?rev=e217c33#e217c339ff9847d02ae291abdc4b11eba2f6958e"
 
 [[package]]
 name = "ffier-schema"
 version = "0.3.1"
-source = "git+https://github.com/mtjhrc/ffier.git?rev=c35337f#c35337fd946391f7d7538b6e88ceec573af1b80a"
+source = "git+https://github.com/mtjhrc/ffier.git?rev=e217c33#e217c339ff9847d02ae291abdc4b11eba2f6958e"
 dependencies = [
  "serde",
  "serde_json",
@@ -866,8 +866,8 @@ name = "libkrun-via-cdylib"
 version = "2.0.0-dev"
 dependencies = [
  "bitflags 2.11.0",
- "ffier",
  "ffier-gen-rust-client",
+ "ffier-rt",
  "pkg-config",
 ]
 
