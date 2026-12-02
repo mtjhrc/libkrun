@@ -63,7 +63,7 @@ Binding generation and C ABI export are gated behind the `ffi` feature:
 Install the `ffier-gen-c-header` binary:
 
 ```bash
-cargo install --git https://github.com/mtjhrc/ffier.git --rev e217c339ff9847d02ae291abdc4b11eba2f6958e --locked ffier-gen-c-header
+cargo install --git https://github.com/mtjhrc/ffier.git --rev 71802564cc7883f36cd038fa31f0593b4b12b514 --locked ffier-gen-c-header
 ```
 
 ### C Header Feature Guards
