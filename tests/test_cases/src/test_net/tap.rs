@@ -217,7 +217,7 @@ pub(crate) fn setup_renew_backend(test_setup: &TestSetup) -> anyhow::Result<krun
         &mac,
         crate::test_net::COMPAT_NET_FEATURES,
     )
-    .map_err(|e| anyhow::anyhow!("NetDevice: {e:?}"))
+    .map_err(|e| anyhow::anyhow!("NetDevice: {e}"))
 }
 
 pub(crate) fn setup_backend(test_setup: &TestSetup) -> anyhow::Result<krun::NetDevice> {
@@ -239,5 +239,5 @@ pub(crate) fn setup_backend(test_setup: &TestSetup) -> anyhow::Result<krun::NetD
         &mac,
         crate::test_net::COMPAT_NET_FEATURES,
     )
-    .map_err(|e| anyhow::anyhow!("NetDevice: {e:?}"))
+    .map_err(|e| anyhow::anyhow!("NetDevice: {e}"))
 }

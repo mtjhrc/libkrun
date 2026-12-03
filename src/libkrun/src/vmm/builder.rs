@@ -372,7 +372,7 @@ impl Display for StartMicrovmError {
                 "Cannot load initrd due to an invalid memory configuration."
             ),
             InitrdRead(ref err) => write!(f, "Cannot load initrd due to an invalid image: {err}"),
-            Internal(ref err) => write!(f, "Internal error while starting microVM: {err:?}"),
+            Internal(ref err) => write!(f, "Internal error while starting microVM: {err}"),
             InvalidKernelBundle(ref err) => {
                 let mut err_msg = format!("{err}");
                 err_msg = err_msg.replace('\"', "");
@@ -1475,8 +1475,7 @@ pub fn build_microvm(
 
     #[cfg(all(target_os = "linux", target_arch = "riscv64"))]
     if !requirements.iter().any(|r| r.replaces_legacy_rtc) {
-        let rtc =
-            RtcDevice::new().map_err(|e| StartMicrovmError::AttachDevice(format!("{e:?}")))?;
+        let rtc = RtcDevice::new().map_err(|e| StartMicrovmError::AttachDevice(e.to_string()))?;
         let mut ctx = AttachContext::new_mmio(
             &mut vmm,
             event_manager,
@@ -1486,7 +1485,7 @@ pub fn build_microvm(
         );
         Box::new(rtc)
             .attach(&mut ctx)
-            .map_err(|e| StartMicrovmError::AttachDevice(format!("{e:?}")))?;
+            .map_err(|e| StartMicrovmError::AttachDevice(e.to_string()))?;
     }
 
     #[cfg(windows)]
@@ -1503,7 +1502,7 @@ pub fn build_microvm(
             #[cfg(target_os = "macos")]
             Some(_sender.clone()),
         )
-        .map_err(|e| StartMicrovmError::AttachDevice(format!("{e:?}")))?;
+        .map_err(|e| StartMicrovmError::AttachDevice(e.to_string()))?;
 
     if let Some(s) = &vm_resources.kernel_cmdline.epilog {
         vmm.kernel_cmdline.insert_str(s).unwrap();
