@@ -47,7 +47,7 @@ use utils::worker_message::WorkerMessage;
 use vm_memory::{GuestAddress, GuestMemoryBackend, GuestMemoryMmap};
 
 use super::{GpuError, Result};
-use crate::display::DisplayInfo;
+use crate::display::{DisplayInfo, edid_bytes, query_displays};
 use crate::virtio::fs::ExportTable;
 use crate::virtio::gpu::protocol::VIRTIO_GPU_FLAG_INFO_RING_IDX;
 use crate::virtio::{InterruptTransport, VirtioShmRegion};
@@ -448,7 +448,7 @@ impl VirtioGpu {
         config: GpuBackendConfig,
         #[cfg(target_os = "macos")] map_sender: Sender<WorkerMessage>,
         export_table: Option<ExportTable>,
-        displays: Box<[DisplayInfo]>,
+        num_scanouts: u32,
         display_backend: &mut dyn DisplayBackendFactory,
     ) -> Self {
         let fence_state = Arc::new(Mutex::new(Default::default()));
@@ -476,9 +476,10 @@ impl VirtioGpu {
             }
         };
 
-        let display_backend = display_backend
+        let mut display_backend = display_backend
             .create()
             .expect("Failed to create display backend instance!");
+        let displays = query_displays(&mut display_backend, num_scanouts);
 
         Self {
             rutabaga,
@@ -708,7 +709,7 @@ impl VirtioGpu {
         let display_info = self
             .displays
             .iter()
-            .map(|d| (d.width, d.height, true))
+            .map(|d| (d.width, d.height, d.is_connected()))
             .collect();
 
         Ok(OkDisplayInfo(display_info))
@@ -720,7 +721,7 @@ impl VirtioGpu {
             .get(scanout_id as usize)
             .ok_or(ErrInvalidScanoutId)?;
 
-        Ok(OkEdid(display.edid_bytes()))
+        Ok(OkEdid(edid_bytes(display)))
     }
 
     /// Copies data to host resource from the attached iovecs. Can also be used to flush caches.

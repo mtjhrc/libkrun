@@ -14,7 +14,6 @@ use super::defs::uapi;
 use super::defs::uapi::virtio_gpu_config;
 use super::virtio_gpu::GpuBackendConfig;
 use super::worker::Worker;
-use crate::display::DisplayInfo;
 use crate::virtio::InterruptTransport;
 use krun_display::DisplayBackendFactory;
 #[cfg(target_os = "macos")]
@@ -43,7 +42,7 @@ pub struct Gpu {
     #[cfg(target_os = "macos")]
     map_sender: Sender<WorkerMessage>,
     export_table: Option<ExportTable>,
-    displays: Box<[DisplayInfo]>,
+    num_scanouts: u32,
     display_backend: Option<Box<dyn DisplayBackendFactory>>,
     blob_alignment: u32,
 }
@@ -51,7 +50,7 @@ pub struct Gpu {
 impl Gpu {
     pub fn new(
         backend_config: GpuBackendConfig,
-        displays: Box<[DisplayInfo]>,
+        num_scanouts: u32,
         display_backend: Box<dyn DisplayBackendFactory>,
         #[cfg(target_os = "macos")] map_sender: Sender<WorkerMessage>,
     ) -> super::Result<Gpu> {
@@ -65,7 +64,7 @@ impl Gpu {
             #[cfg(target_os = "macos")]
             map_sender,
             export_table: None,
-            displays,
+            num_scanouts,
             display_backend: Some(display_backend),
             // Blobs are mapped into the guest in host pages, which can be
             // larger than the guest's (16 KiB on Apple silicon).
@@ -175,7 +174,7 @@ impl VirtioDevice for Gpu {
         let config = virtio_gpu_config {
             events_read: 0,
             events_clear: 0,
-            num_scanouts: self.displays.len() as u32,
+            num_scanouts: self.num_scanouts,
             num_capsets: self.num_capsets,
             blob_alignment: self.blob_alignment,
         };
@@ -234,7 +233,7 @@ impl VirtioDevice for Gpu {
             #[cfg(target_os = "macos")]
             self.map_sender.clone(),
             self.export_table.take(),
-            self.displays.clone(),
+            self.num_scanouts,
             self.display_backend
                 .take()
                 .ok_or(ActivateError::BadActivate)?,
@@ -265,7 +264,7 @@ mod tests {
     fn blob_alignment_offered() {
         let gpu = Gpu::new(
             GpuBackendConfig::default(),
-            Box::new([]),
+            0,
             Box::new(NoopDisplayBackend),
             #[cfg(target_os = "macos")]
             crossbeam_channel::unbounded().0,
