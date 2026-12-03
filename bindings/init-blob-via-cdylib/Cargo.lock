@@ -23,7 +23,7 @@ checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
 [[package]]
 name = "ffier-gen-rust-client"
 version = "0.3.1"
-source = "git+https://github.com/mtjhrc/ffier.git?rev=a110486#a1104863bb0e1f39933ebcabb6f0ad33daa6e2b1"
+source = "git+https://github.com/mtjhrc/ffier.git?rev=8a753a1#8a753a140eaf3fdddd34897645d9f09fdca74618"
 dependencies = [
  "ffier-schema",
  "serde_json",
@@ -32,12 +32,12 @@ dependencies = [
 [[package]]
 name = "ffier-rt"
 version = "0.3.1"
-source = "git+https://github.com/mtjhrc/ffier.git?rev=a110486#a1104863bb0e1f39933ebcabb6f0ad33daa6e2b1"
+source = "git+https://github.com/mtjhrc/ffier.git?rev=8a753a1#8a753a140eaf3fdddd34897645d9f09fdca74618"
 
 [[package]]
 name = "ffier-schema"
 version = "0.3.1"
-source = "git+https://github.com/mtjhrc/ffier.git?rev=a110486#a1104863bb0e1f39933ebcabb6f0ad33daa6e2b1"
+source = "git+https://github.com/mtjhrc/ffier.git?rev=8a753a1#8a753a140eaf3fdddd34897645d9f09fdca74618"
 dependencies = [
  "serde",
  "serde_json",
