@@ -63,7 +63,7 @@ impl DisplayInfo {
 }
 
 /// Collects the properties of one display while the device queries the
-/// backend with [`DisplayBackendImpl::display_info`](crate::DisplayBackendImpl::display_info).
+/// backend with [`DisplayBackend::display_info`](crate::DisplayBackend::display_info).
 ///
 /// Valid only for the duration of that call. A display whose size is never set
 /// is reported to the guest as disconnected. The EDID setters other than

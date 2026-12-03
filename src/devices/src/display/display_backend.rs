@@ -2,12 +2,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use krun_display::{
-    DisplayBackendError, DisplayBackendFactory, DisplayBackendImpl, DisplayBackendInstance,
-    DisplayInfo, DisplayInfoWriter, Frame, Rect, ResourceFormat,
+    DisplayBackend, DisplayBackendError, DisplayBackendFactory, DisplayInfo, DisplayInfoWriter,
+    Frame, Rect, ResourceFormat,
 };
 
 /// Asks the backend to describe each of its `count` displays.
-pub fn query_displays(backend: &mut DisplayBackendInstance, count: u32) -> Box<[DisplayInfo]> {
+pub fn query_displays(backend: &mut impl DisplayBackend, count: u32) -> Box<[DisplayInfo]> {
     (0..count)
         .map(|index| {
             let mut info = DisplayInfo::default();
@@ -27,18 +27,21 @@ pub fn query_displays(backend: &mut DisplayBackendInstance, count: u32) -> Box<[
 pub struct NoopDisplayBackend;
 
 impl DisplayBackendFactory for NoopDisplayBackend {
+    type Instance = NoopDisplay;
+
     fn display_count(&self) -> u32 {
         0
     }
 
-    fn create(&mut self) -> Result<DisplayBackendInstance, DisplayBackendError> {
-        Ok(DisplayBackendInstance::new(NoopDisplay))
+    fn create(&mut self) -> Result<NoopDisplay, DisplayBackendError> {
+        Ok(NoopDisplay)
     }
 }
 
-struct NoopDisplay;
+/// The instance of [`NoopDisplayBackend`].
+pub struct NoopDisplay;
 
-impl DisplayBackendImpl for NoopDisplay {
+impl DisplayBackend for NoopDisplay {
     fn display_info(
         &mut self,
         _index: u32,

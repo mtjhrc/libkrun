@@ -21,7 +21,7 @@ use super::protocol::{
 use crate::virtio::CrossDomainChannel;
 #[cfg(target_os = "macos")]
 use crossbeam_channel::{Sender, unbounded};
-use krun_display::{DisplayBackendFactory, DisplayBackendInstance, Rect, ResourceFormat};
+use krun_display::{DisplayBackend, DisplayBackendFactory, Rect, ResourceFormat};
 use libc::c_void;
 #[cfg(any(
     all(target_os = "linux", feature = "virgl_resource_map2"),
@@ -317,7 +317,9 @@ pub struct VirtioGpuScanout {
     height: u32,
 }
 
-pub struct VirtioGpu {
+/// The GPU state on the worker thread, which creates the display backend `B`
+/// and keeps it there.
+pub struct VirtioGpu<B> {
     rutabaga: Rutabaga,
     resources: BTreeMap<u32, VirtioGpuResource>,
     fence_state: Arc<Mutex<FenceState>>,
@@ -325,10 +327,10 @@ pub struct VirtioGpu {
     map_sender: Sender<WorkerMessage>,
     scanouts: [Option<VirtioGpuScanout>; VIRTIO_GPU_MAX_SCANOUTS as usize],
     displays: Box<[DisplayInfo]>,
-    display_backend: DisplayBackendInstance,
+    display_backend: B,
 }
 
-impl VirtioGpu {
+impl<B: DisplayBackend> VirtioGpu<B> {
     fn create_fence_handler(
         mem: GuestMemoryMmap,
         queue_ctl: Arc<Mutex<VirtQueue>>,
@@ -449,7 +451,7 @@ impl VirtioGpu {
         #[cfg(target_os = "macos")] map_sender: Sender<WorkerMessage>,
         export_table: Option<ExportTable>,
         num_scanouts: u32,
-        display_backend: &mut dyn DisplayBackendFactory,
+        display_backend: &mut impl DisplayBackendFactory<Instance = B>,
     ) -> Self {
         let fence_state = Arc::new(Mutex::new(Default::default()));
 
@@ -1391,7 +1393,13 @@ mod test {
             height: 2,
         };
         let mut frame = [0u8; 2 * 2 * 4];
-        VirtioGpu::read_2d_resource(&mut rutabaga, resource, &scanout, &mut frame).unwrap();
+        VirtioGpu::<crate::display::NoopDisplay>::read_2d_resource(
+            &mut rutabaga,
+            resource,
+            &scanout,
+            &mut frame,
+        )
+        .unwrap();
 
         let row = |y: usize| &guest[y * 4 * 4..][..2 * 4];
         assert_eq!(frame[..2 * 4], *row(0));

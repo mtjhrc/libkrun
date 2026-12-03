@@ -80,11 +80,9 @@ pub use devices::virtio::port_io;
 // block once that lands.
 #[cfg(feature = "ffi")]
 pub use krun_display::{
-    __ffier_default_DisplayBackendImpl_configure_scanout_dmabuf,
-    __ffier_default_DisplayBackendImpl_discard_frame,
-    __ffier_default_DisplayBackendImpl_import_dmabuf,
-    __ffier_default_DisplayBackendImpl_present_dmabuf,
-    __ffier_default_DisplayBackendImpl_unref_dmabuf,
+    __ffier_default_DisplayBackend_configure_scanout_dmabuf,
+    __ffier_default_DisplayBackend_discard_frame, __ffier_default_DisplayBackend_import_dmabuf,
+    __ffier_default_DisplayBackend_present_dmabuf, __ffier_default_DisplayBackend_unref_dmabuf,
 };
 
 // Compiled whenever the FFI bridge is built, because the callback vocabulary
@@ -92,8 +90,8 @@ pub use krun_display::{
 // devices.
 #[cfg(any(feature = "gpu", feature = "vhost-user", feature = "ffi"))]
 pub use krun_display::{
-    DisplayBackendError, DisplayBackendFactory, DisplayBackendImpl, DisplayBackendInstance,
-    DisplayInfoWriter, DmabufExport, DmabufPlane, Frame, Rect, ResourceFormat,
+    DisplayBackend, DisplayBackendError, DisplayBackendFactory, DisplayInfoWriter, DmabufExport,
+    DmabufPlane, Frame, Rect, ResourceFormat,
 };
 
 #[cfg(any(feature = "input", feature = "ffi"))]
@@ -106,7 +104,8 @@ pub use krun_input::{
 ffier::library_definition!("krun", library_tag = 1,
     primitives_prefix = "krun",
     // Tag 1 belonged to the former catch-all VmmError. Tags 19 and 22 belonged
-    // to DisplayInfoBuilder and the DisplayBackend wrapper.
+    // to DisplayInfoBuilder and the DisplayBackend wrapper, tag 35 to
+    // DisplayBackendInstance.
     crate::api::error::DeviceError = 36,
     crate::api::error::PayloadError = 37,
     crate::api::error::BuildError = 38,
@@ -181,13 +180,12 @@ ffier::library_definition!("krun", library_tag = 1,
     krun_display::DisplayBackendError = 32,
     Error for krun_display::DisplayBackendError,
     trait krun_display::DisplayBackendFactory = 33,
-    trait krun_display::DisplayBackendImpl = 34,
+    trait krun_display::DisplayBackend = 34,
     value krun_display::Rect,
     value krun_display::Frame,
     value krun_display::DmabufPlane,
     value krun_display::DmabufExport,
     enum krun_display::ResourceFormat,
-    krun_display::DisplayBackendInstance = 35,
     krun_display::DisplayInfoWriter<'_> = 41,
     krun_input::InputBackendError = 29,
     Error for krun_input::InputBackendError,

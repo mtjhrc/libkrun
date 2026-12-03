@@ -1,8 +1,8 @@
 use crossbeam_channel::{Receiver, Sender, TrySendError, bounded};
 use gtk::{gdk::MemoryFormat, glib::Bytes};
 use krun::{
-    DisplayBackendError, DisplayBackendFactory, DisplayBackendImpl, DisplayBackendInstance,
-    DisplayInfoWriter, DmabufExport, Frame, Rect, ResourceFormat,
+    DisplayBackend, DisplayBackendError, DisplayBackendFactory, DisplayInfoWriter, DmabufExport,
+    Frame, Rect, ResourceFormat,
 };
 use log::error;
 use std::collections::HashMap;
@@ -121,19 +121,21 @@ impl GtkDisplayBackend {
 }
 
 impl DisplayBackendFactory for GtkDisplayBackend {
+    type Instance = GtkDisplayBackend;
+
     fn display_count(&self) -> u32 {
         self.displays.len() as u32
     }
 
-    fn create(&mut self) -> Result<DisplayBackendInstance, DisplayBackendError> {
-        Ok(DisplayBackendInstance::new(GtkDisplayBackend::new(
+    fn create(&mut self) -> Result<GtkDisplayBackend, DisplayBackendError> {
+        Ok(GtkDisplayBackend::new(
             self.channel.clone(),
             self.displays.clone(),
-        )))
+        ))
     }
 }
 
-impl DisplayBackendImpl for GtkDisplayBackend {
+impl DisplayBackend for GtkDisplayBackend {
     fn display_info(
         &mut self,
         index: u32,
