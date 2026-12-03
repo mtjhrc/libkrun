@@ -4,11 +4,11 @@
 //! contents from the GPU devices. Two transports are supported and a backend
 //! implements whichever ones it can serve:
 //!
-//! * CPU framebuffer: [`DisplayBackendImpl::configure_scanout`] followed by
-//!   [`DisplayBackendImpl::alloc_frame`] / [`DisplayBackendImpl::frame_buffer`]
-//!   / [`DisplayBackendImpl::present_frame`]. Required, because every device
+//! * CPU framebuffer: [`DisplayBackend::configure_scanout`] followed by
+//!   [`DisplayBackend::alloc_frame`] / [`DisplayBackend::frame_buffer`]
+//!   / [`DisplayBackend::present_frame`]. Required, because every device
 //!   falls back to this path.
-//! * DMABUF: [`DisplayBackendImpl::import_dmabuf`] and friends. Defaulted to
+//! * DMABUF: [`DisplayBackend::import_dmabuf`] and friends. Defaulted to
 //!   `MethodNotSupported`, so a CPU-only backend implements nothing extra.
 //!
 //! Several frames and several imported dmabufs may be alive at once; they are
@@ -16,7 +16,7 @@
 //!
 //! The backend also describes the displays: the factory says how many there
 //! are, and the device asks the instance for each one's properties with
-//! [`DisplayBackendImpl::display_info`].
+//! [`DisplayBackend::display_info`].
 
 use thiserror::Error;
 
@@ -110,7 +110,7 @@ pub struct Rect {
 
 /// Geometry of one dmabuf plane.
 ///
-/// `fd` is a host file descriptor. [`DisplayBackendImpl::import_dmabuf`] takes
+/// `fd` is a host file descriptor. [`DisplayBackend::import_dmabuf`] takes
 /// ownership of every fd named by [`DmabufExport::n_planes`] when it succeeds,
 /// and leaves them with the caller when it fails.
 #[ffier::export]
@@ -147,7 +147,8 @@ impl DmabufExport {
     }
 }
 
-/// Operations a display backend can implement.
+/// A display backend, created by a [`DisplayBackendFactory`] on the thread
+/// that drives it and only ever used there.
 ///
 /// The CPU framebuffer methods are required: every consumer can fall back to
 /// them, and a missing slot is a contract violation rather than a capability
@@ -155,7 +156,7 @@ impl DmabufExport {
 /// [`DisplayBackendError::MethodNotSupported`]; a backend that serves only
 /// zero-copy scanouts still has to reject the CPU path explicitly.
 #[ffier::export]
-pub trait DisplayBackendImpl: Send {
+pub trait DisplayBackend {
     /// Describes display `index`, one of the
     /// [`DisplayBackendFactory::display_count`] displays, through `info`.
     ///
@@ -223,7 +224,7 @@ pub trait DisplayBackendImpl: Send {
     fn discard_frame(&mut self, _frame_id: u32) {}
 
     /// Imports a dmabuf and returns an id that stays valid until
-    /// [`DisplayBackendImpl::unref_dmabuf`].
+    /// [`DisplayBackend::unref_dmabuf`].
     ///
     /// Several imports may be alive at once. Ownership of the fds named by
     /// `dmabuf.n_planes` transfers only when the import succeeds; on error the
@@ -273,111 +274,16 @@ pub trait DisplayBackendImpl: Send {
     }
 }
 
-/// An instantiated display backend.
+/// Creates the [`DisplayBackend`] that a GPU device drives.
 ///
-/// Created by a [`DisplayBackendFactory`] and used by the GPU device. Methods
-/// are never called concurrently: the instance lives on the device's own
-/// thread, so it only needs to be `Send`, not `Sync`.
-#[ffier::export(send)]
-impl DisplayBackendInstance {
-    pub fn new(backend: impl DisplayBackendImpl + 'static) -> Self {
-        Self(Box::new(backend))
-    }
-
-    pub fn display_info(
-        &mut self,
-        index: u32,
-        info: DisplayInfoWriter<'_>,
-    ) -> Result<(), DisplayBackendError> {
-        self.0.display_info(index, info)
-    }
-
-    pub fn configure_scanout(
-        &mut self,
-        scanout_id: u32,
-        display_width: u32,
-        display_height: u32,
-        width: u32,
-        height: u32,
-        format: ResourceFormat,
-    ) -> Result<(), DisplayBackendError> {
-        self.0.configure_scanout(
-            scanout_id,
-            display_width,
-            display_height,
-            width,
-            height,
-            format,
-        )
-    }
-
-    pub fn disable_scanout(&mut self, scanout_id: u32) -> Result<(), DisplayBackendError> {
-        self.0.disable_scanout(scanout_id)
-    }
-
-    pub fn alloc_frame(&mut self, scanout_id: u32) -> Result<u32, DisplayBackendError> {
-        self.0.alloc_frame(scanout_id)
-    }
-
-    pub fn frame_buffer(&mut self, frame_id: u32) -> Result<&mut [u8], DisplayBackendError> {
-        self.0.frame_buffer(frame_id)
-    }
-
-    pub fn present_frame(
-        &mut self,
-        scanout_id: u32,
-        frame_id: u32,
-        damage_area: Option<&Rect>,
-    ) -> Result<(), DisplayBackendError> {
-        self.0.present_frame(scanout_id, frame_id, damage_area)
-    }
-
-    pub fn discard_frame(&mut self, frame_id: u32) {
-        self.0.discard_frame(frame_id)
-    }
-
-    pub fn import_dmabuf(&mut self, dmabuf: &DmabufExport) -> Result<u32, DisplayBackendError> {
-        self.0.import_dmabuf(dmabuf)
-    }
-
-    pub fn unref_dmabuf(&mut self, dmabuf_id: u32) -> Result<(), DisplayBackendError> {
-        self.0.unref_dmabuf(dmabuf_id)
-    }
-
-    pub fn configure_scanout_dmabuf(
-        &mut self,
-        scanout_id: u32,
-        display_width: u32,
-        display_height: u32,
-        dmabuf_id: u32,
-        src_rect: Option<&Rect>,
-    ) -> Result<(), DisplayBackendError> {
-        self.0.configure_scanout_dmabuf(
-            scanout_id,
-            display_width,
-            display_height,
-            dmabuf_id,
-            src_rect,
-        )
-    }
-
-    pub fn present_dmabuf(
-        &mut self,
-        scanout_id: u32,
-        damage_area: Option<&Rect>,
-    ) -> Result<(), DisplayBackendError> {
-        self.0.present_dmabuf(scanout_id, damage_area)
-    }
-}
-
-pub struct DisplayBackendInstance(Box<dyn DisplayBackendImpl>);
-
-/// Builds [`DisplayBackendInstance`]s.
-///
-/// The consumer calls [`DisplayBackendFactory::create`] on the thread that will
-/// drive the instance, so a backend may hold thread-affine state.
+/// The device takes the factory to the thread that will drive the display and
+/// calls [`DisplayBackendFactory::create`] there. The instance stays on that
+/// thread, so it need not be `Send` and may hold thread-affine state, such as
+/// a GL context; it may still hand work to other threads itself.
 #[ffier::export]
 pub trait DisplayBackendFactory: Send {
+    type Instance: DisplayBackend;
+
     /// The number of displays, at most 16.
     ///
     /// The device reads this once, before creating the instance, because the
@@ -386,5 +292,5 @@ pub trait DisplayBackendFactory: Send {
     fn display_count(&self) -> u32;
 
     #[ffier(index = 1)]
-    fn create(&mut self) -> Result<DisplayBackendInstance, DisplayBackendError>;
+    fn create(&mut self) -> Result<Self::Instance, DisplayBackendError>;
 }

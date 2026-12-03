@@ -142,6 +142,14 @@
         }
       }
     },
+    "DisplayBackend": {
+      "kind": {
+        "trait": {
+          "c_name": "KrunDisplayBackend"
+        }
+      },
+      "type_tag": 16777250
+    },
     "DisplayBackendError": {
       "kind": {
         "error": {
@@ -157,22 +165,6 @@
         }
       },
       "type_tag": 16777249
-    },
-    "DisplayBackendImpl": {
-      "kind": {
-        "trait": {
-          "c_name": "KrunDisplayBackendImpl"
-        }
-      },
-      "type_tag": 16777250
-    },
-    "DisplayBackendInstance": {
-      "kind": {
-        "handle": {
-          "c_name": "KrunDisplayBackendInstance"
-        }
-      },
-      "type_tag": 16777251
     },
     "DisplayInfoWriter": {
       "kind": {
@@ -3454,311 +3446,6 @@
       }
     },
     {
-      "name": "DisplayBackendInstance",
-      "destroy_ffi_name": "krun_display_backend_instance_destroy",
-      "thread_safety": {
-        "send": true
-      },
-      "methods": [
-        {
-          "name": "new",
-          "receiver": "none",
-          "params": [
-            {
-              "name": "backend",
-              "param_kind": "impl_trait",
-              "trait_name": "DisplayBackendImpl",
-              "lifetime_bounds": [
-                "static"
-              ]
-            }
-          ],
-          "ret": {
-            "return_kind": "value",
-            "type": "DisplayBackendInstance"
-          },
-          "ffi_name": "krun_display_backend_instance_new"
-        },
-        {
-          "name": "display_info",
-          "receiver": "mut",
-          "params": [
-            {
-              "name": "index",
-              "param_kind": "regular",
-              "type": "u32"
-            },
-            {
-              "name": "info",
-              "param_kind": "regular",
-              "type": "DisplayInfoWriter",
-              "type_args": [
-                "_"
-              ]
-            }
-          ],
-          "ret": {
-            "return_kind": "result",
-            "ok": null,
-            "err_type": "DisplayBackendError",
-            "c_convention": "out_param"
-          },
-          "ffi_name": "krun_display_backend_instance_display_info"
-        },
-        {
-          "name": "configure_scanout",
-          "receiver": "mut",
-          "params": [
-            {
-              "name": "scanout_id",
-              "param_kind": "regular",
-              "type": "u32"
-            },
-            {
-              "name": "display_width",
-              "param_kind": "regular",
-              "type": "u32"
-            },
-            {
-              "name": "display_height",
-              "param_kind": "regular",
-              "type": "u32"
-            },
-            {
-              "name": "width",
-              "param_kind": "regular",
-              "type": "u32"
-            },
-            {
-              "name": "height",
-              "param_kind": "regular",
-              "type": "u32"
-            },
-            {
-              "name": "format",
-              "param_kind": "regular",
-              "type": "ResourceFormat"
-            }
-          ],
-          "ret": {
-            "return_kind": "result",
-            "ok": null,
-            "err_type": "DisplayBackendError",
-            "c_convention": "out_param"
-          },
-          "ffi_name": "krun_display_backend_instance_configure_scanout"
-        },
-        {
-          "name": "disable_scanout",
-          "receiver": "mut",
-          "params": [
-            {
-              "name": "scanout_id",
-              "param_kind": "regular",
-              "type": "u32"
-            }
-          ],
-          "ret": {
-            "return_kind": "result",
-            "ok": null,
-            "err_type": "DisplayBackendError",
-            "c_convention": "out_param"
-          },
-          "ffi_name": "krun_display_backend_instance_disable_scanout"
-        },
-        {
-          "name": "alloc_frame",
-          "receiver": "mut",
-          "params": [
-            {
-              "name": "scanout_id",
-              "param_kind": "regular",
-              "type": "u32"
-            }
-          ],
-          "ret": {
-            "return_kind": "result",
-            "ok": {
-              "type": "u32"
-            },
-            "err_type": "DisplayBackendError",
-            "c_convention": "out_param"
-          },
-          "ffi_name": "krun_display_backend_instance_alloc_frame"
-        },
-        {
-          "name": "frame_buffer",
-          "receiver": "mut",
-          "params": [
-            {
-              "name": "frame_id",
-              "param_kind": "regular",
-              "type": "u32"
-            }
-          ],
-          "ret": {
-            "return_kind": "result",
-            "ok": {
-              "type": "[u8]",
-              "ref_kind": "mut"
-            },
-            "err_type": "DisplayBackendError",
-            "c_convention": "out_param"
-          },
-          "ffi_name": "krun_display_backend_instance_frame_buffer"
-        },
-        {
-          "name": "present_frame",
-          "receiver": "mut",
-          "params": [
-            {
-              "name": "scanout_id",
-              "param_kind": "regular",
-              "type": "u32"
-            },
-            {
-              "name": "frame_id",
-              "param_kind": "regular",
-              "type": "u32"
-            },
-            {
-              "name": "damage_area",
-              "param_kind": "regular",
-              "type": "Rect",
-              "ref_kind": "shared",
-              "optional": true
-            }
-          ],
-          "ret": {
-            "return_kind": "result",
-            "ok": null,
-            "err_type": "DisplayBackendError",
-            "c_convention": "out_param"
-          },
-          "ffi_name": "krun_display_backend_instance_present_frame"
-        },
-        {
-          "name": "discard_frame",
-          "receiver": "mut",
-          "params": [
-            {
-              "name": "frame_id",
-              "param_kind": "regular",
-              "type": "u32"
-            }
-          ],
-          "ret": {
-            "return_kind": "void"
-          },
-          "ffi_name": "krun_display_backend_instance_discard_frame"
-        },
-        {
-          "name": "import_dmabuf",
-          "receiver": "mut",
-          "params": [
-            {
-              "name": "dmabuf",
-              "param_kind": "regular",
-              "type": "DmabufExport",
-              "ref_kind": "shared"
-            }
-          ],
-          "ret": {
-            "return_kind": "result",
-            "ok": {
-              "type": "u32"
-            },
-            "err_type": "DisplayBackendError",
-            "c_convention": "out_param"
-          },
-          "ffi_name": "krun_display_backend_instance_import_dmabuf"
-        },
-        {
-          "name": "unref_dmabuf",
-          "receiver": "mut",
-          "params": [
-            {
-              "name": "dmabuf_id",
-              "param_kind": "regular",
-              "type": "u32"
-            }
-          ],
-          "ret": {
-            "return_kind": "result",
-            "ok": null,
-            "err_type": "DisplayBackendError",
-            "c_convention": "out_param"
-          },
-          "ffi_name": "krun_display_backend_instance_unref_dmabuf"
-        },
-        {
-          "name": "configure_scanout_dmabuf",
-          "receiver": "mut",
-          "params": [
-            {
-              "name": "scanout_id",
-              "param_kind": "regular",
-              "type": "u32"
-            },
-            {
-              "name": "display_width",
-              "param_kind": "regular",
-              "type": "u32"
-            },
-            {
-              "name": "display_height",
-              "param_kind": "regular",
-              "type": "u32"
-            },
-            {
-              "name": "dmabuf_id",
-              "param_kind": "regular",
-              "type": "u32"
-            },
-            {
-              "name": "src_rect",
-              "param_kind": "regular",
-              "type": "Rect",
-              "ref_kind": "shared",
-              "optional": true
-            }
-          ],
-          "ret": {
-            "return_kind": "result",
-            "ok": null,
-            "err_type": "DisplayBackendError",
-            "c_convention": "out_param"
-          },
-          "ffi_name": "krun_display_backend_instance_configure_scanout_dmabuf"
-        },
-        {
-          "name": "present_dmabuf",
-          "receiver": "mut",
-          "params": [
-            {
-              "name": "scanout_id",
-              "param_kind": "regular",
-              "type": "u32"
-            },
-            {
-              "name": "damage_area",
-              "param_kind": "regular",
-              "type": "Rect",
-              "ref_kind": "shared",
-              "optional": true
-            }
-          ],
-          "ret": {
-            "return_kind": "result",
-            "ok": null,
-            "err_type": "DisplayBackendError",
-            "c_convention": "out_param"
-          },
-          "ffi_name": "krun_display_backend_instance_present_dmabuf"
-        }
-      ]
-    },
-    {
       "name": "DisplayInfoWriter",
       "destroy_ffi_name": "krun_display_info_writer_destroy",
       "methods": [
@@ -5016,6 +4703,12 @@
       "thread_safety": {
         "send": true
       },
+      "associated_types": [
+        {
+          "name": "Instance",
+          "bound": "DisplayBackend"
+        }
+      ],
       "methods": [
         {
           "name": "display_count",
@@ -5044,12 +4737,12 @@
           "ret": {
             "return_kind": "result",
             "ok": {
-              "type": "DisplayBackendInstance"
+              "type": "DisplayBackend",
+              "associated_type": "Instance"
             },
             "err_type": "DisplayBackendError",
             "c_convention": "handle_or_null"
           },
-          "ffi_name": "krun_display_backend_factory_create",
           "trait_definition": {
             "index": 1,
             "has_default": false
@@ -5060,16 +4753,13 @@
       "num_slots": 2
     },
     {
-      "name": "DisplayBackendImpl",
-      "destroy_ffi_name": "krun_display_backend_impl_destroy",
-      "type_tag_constant": "KRUN_DISPLAY_BACKEND_IMPL_TYPE_TAG",
-      "vtable_struct_c_name": "KrunDisplayBackendImplVtable",
-      "wrapper_c_name": "KrunVtableDisplayBackendImpl",
-      "vtable_struct_name": "DisplayBackendImplVtable",
-      "wrapper_name": "VtableDisplayBackendImpl",
-      "thread_safety": {
-        "send": true
-      },
+      "name": "DisplayBackend",
+      "destroy_ffi_name": "krun_display_backend_destroy",
+      "type_tag_constant": "KRUN_DISPLAY_BACKEND_TYPE_TAG",
+      "vtable_struct_c_name": "KrunDisplayBackendVtable",
+      "wrapper_c_name": "KrunVtableDisplayBackend",
+      "vtable_struct_name": "DisplayBackendVtable",
+      "wrapper_name": "VtableDisplayBackend",
       "methods": [
         {
           "name": "display_info",
@@ -5103,7 +4793,7 @@
             "err_type": "DisplayBackendError",
             "c_convention": "out_param"
           },
-          "ffi_name": "krun_display_backend_impl_display_info",
+          "ffi_name": "krun_display_backend_display_info",
           "trait_definition": {
             "index": 0,
             "has_default": false
@@ -5156,7 +4846,7 @@
             "err_type": "DisplayBackendError",
             "c_convention": "out_param"
           },
-          "ffi_name": "krun_display_backend_impl_configure_scanout",
+          "ffi_name": "krun_display_backend_configure_scanout",
           "trait_definition": {
             "index": 1,
             "has_default": false
@@ -5181,7 +4871,7 @@
             "err_type": "DisplayBackendError",
             "c_convention": "out_param"
           },
-          "ffi_name": "krun_display_backend_impl_disable_scanout",
+          "ffi_name": "krun_display_backend_disable_scanout",
           "trait_definition": {
             "index": 2,
             "has_default": false
@@ -5211,7 +4901,7 @@
             "err_type": "DisplayBackendError",
             "c_convention": "out_param"
           },
-          "ffi_name": "krun_display_backend_impl_alloc_frame",
+          "ffi_name": "krun_display_backend_alloc_frame",
           "trait_definition": {
             "index": 3,
             "has_default": false
@@ -5242,7 +4932,7 @@
             "err_type": "DisplayBackendError",
             "c_convention": "out_param"
           },
-          "ffi_name": "krun_display_backend_impl_frame_buffer",
+          "ffi_name": "krun_display_backend_frame_buffer",
           "trait_definition": {
             "index": 4,
             "has_default": false
@@ -5281,7 +4971,7 @@
             "err_type": "DisplayBackendError",
             "c_convention": "out_param"
           },
-          "ffi_name": "krun_display_backend_impl_present_frame",
+          "ffi_name": "krun_display_backend_present_frame",
           "trait_definition": {
             "index": 5,
             "has_default": false
@@ -5308,7 +4998,7 @@
           "ret": {
             "return_kind": "void"
           },
-          "ffi_name": "krun_display_backend_impl_discard_frame",
+          "ffi_name": "krun_display_backend_discard_frame",
           "trait_definition": {
             "index": 6,
             "has_default": true
@@ -5318,7 +5008,7 @@
           "name": "import_dmabuf",
           "doc": [
             " Imports a dmabuf and returns an id that stays valid until",
-            " [`DisplayBackendImpl::unref_dmabuf`].",
+            " [`DisplayBackend::unref_dmabuf`].",
             "",
             " Several imports may be alive at once. Ownership of the fds named by",
             " `dmabuf.n_planes` transfers only when the import succeeds; on error the",
@@ -5341,7 +5031,7 @@
             "err_type": "DisplayBackendError",
             "c_convention": "out_param"
           },
-          "ffi_name": "krun_display_backend_impl_import_dmabuf",
+          "ffi_name": "krun_display_backend_import_dmabuf",
           "trait_definition": {
             "index": 7,
             "has_default": true
@@ -5366,7 +5056,7 @@
             "err_type": "DisplayBackendError",
             "c_convention": "out_param"
           },
-          "ffi_name": "krun_display_backend_impl_unref_dmabuf",
+          "ffi_name": "krun_display_backend_unref_dmabuf",
           "trait_definition": {
             "index": 8,
             "has_default": true
@@ -5413,7 +5103,7 @@
             "err_type": "DisplayBackendError",
             "c_convention": "out_param"
           },
-          "ffi_name": "krun_display_backend_impl_configure_scanout_dmabuf",
+          "ffi_name": "krun_display_backend_configure_scanout_dmabuf",
           "trait_definition": {
             "index": 9,
             "has_default": true
@@ -5445,7 +5135,7 @@
             "err_type": "DisplayBackendError",
             "c_convention": "out_param"
           },
-          "ffi_name": "krun_display_backend_impl_present_dmabuf",
+          "ffi_name": "krun_display_backend_present_dmabuf",
           "trait_definition": {
             "index": 10,
             "has_default": true
