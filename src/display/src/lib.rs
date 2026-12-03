@@ -19,6 +19,8 @@
 //! [`DisplayBackend::display_info`].
 
 use thiserror::Error;
+#[cfg(unix)]
+use utils::event::EventRx;
 
 mod info;
 
@@ -278,6 +280,24 @@ pub trait DisplayBackend {
         damage_area: Option<&Rect>,
     ) -> Result<(), DisplayBackendError> {
         let _ = (scanout_id, damage_area);
+        Err(DisplayBackendError::MethodNotSupported)
+    }
+
+    /// An event that fires when the displays change, such as when a window
+    /// is resized. The device then asks for every display again with
+    /// [`DisplayBackend::display_info`] and tells the guest.
+    ///
+    /// The device asks once, after creating the backend, and waits on the
+    /// descriptor for as long as the backend lives, so the backend keeps it
+    /// open until it is dropped. The device never reads from it: the backend
+    /// resets it. A backend without changes returns
+    /// [`DisplayBackendError::MethodNotSupported`], the default.
+    ///
+    /// The built-in GPU device supports this; vhost-user GPU devices do not
+    /// ask for it yet.
+    #[cfg(unix)]
+    #[ffier(index = 11)]
+    fn display_change_event(&self) -> Result<EventRx<'_>, DisplayBackendError> {
         Err(DisplayBackendError::MethodNotSupported)
     }
 }

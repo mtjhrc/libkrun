@@ -4,6 +4,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 
 use nix::fcntl::{FcntlArg, OFlag, fcntl};
+use utils::epoll::{ControlOperation, Epoll, EpollEvent, EventSet};
 use utils::eventfd::EventFd;
 
 #[cfg(target_os = "macos")]
@@ -18,6 +19,7 @@ use vm_memory::{GuestAddress, GuestMemoryMmap};
 
 use super::super::descriptor_utils::{Reader, Writer};
 use super::super::{DeviceQueue, GpuError, Queue as VirtQueue};
+use super::display_events::DisplayEvents;
 use super::protocol::{
     GpuCommand, GpuResponse, VirtioGpuResult, virtio_gpu_ctrl_hdr, virtio_gpu_mem_entry,
 };
@@ -40,7 +42,12 @@ pub struct Worker<F> {
     export_table: Option<ExportTable>,
     num_scanouts: u32,
     display_backend: F,
+    display_events: Arc<DisplayEvents>,
 }
+
+/// Epoll tokens of the worker's event sources.
+const CONTROL_QUEUE: u64 = 0;
+const DISPLAY_CHANGE: u64 = 1;
 
 impl<F: DisplayBackendFactory + 'static> Worker<F> {
     #[allow(clippy::too_many_arguments)]
@@ -53,6 +60,7 @@ impl<F: DisplayBackendFactory + 'static> Worker<F> {
         export_table: Option<ExportTable>,
         num_scanouts: u32,
         display_backend: F,
+        display_events: Arc<DisplayEvents>,
     ) -> Self {
         // Clone the eventfd so we have our own file description, then set it to blocking mode.
         let control_evt = control_q.event.try_clone().unwrap();
@@ -73,6 +81,7 @@ impl<F: DisplayBackendFactory + 'static> Worker<F> {
             export_table,
             num_scanouts,
             display_backend,
+            display_events,
         }
     }
 
@@ -96,15 +105,58 @@ impl<F: DisplayBackendFactory + 'static> Worker<F> {
             &mut self.display_backend,
         );
 
+        let mut epoll = Epoll::new().expect("gpu worker: cannot create epoll");
+        epoll
+            .ctl(
+                ControlOperation::Add,
+                self.control_evt.as_raw_fd(),
+                &EpollEvent::new(EventSet::IN, CONTROL_QUEUE),
+            )
+            .expect("gpu worker: cannot watch the control queue");
+        // The backend resets its change event, so wait for edges and never
+        // read it.
+        if let Some(fd) = virtio_gpu.display_change_fd()
+            && let Err(e) = epoll.ctl(
+                ControlOperation::Add,
+                fd,
+                &EpollEvent::new(EventSet::IN | EventSet::EDGE_TRIGGERED, DISPLAY_CHANGE),
+            )
+        {
+            error!("gpu worker: cannot watch display changes: {e}");
+        }
+
+        let mut events: [EpollEvent; 2] = std::array::from_fn(|_| EpollEvent::default());
         loop {
-            if let Err(e) = self.control_evt.read() {
-                error!("Failed to read control_evt: {e:?}");
-                continue;
-            }
-            if self.process_queue(&mut virtio_gpu, &self.control_queue.clone())
-                && let Err(e) = self.interrupt.try_signal_used_queue()
-            {
-                error!("Error signaling queue: {e:?}");
+            let ready = match epoll.wait(events.len(), -1, &mut events) {
+                Ok(ready) => ready,
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(e) => {
+                    error!("gpu worker: epoll wait failed: {e}");
+                    continue;
+                }
+            };
+            for event in &events[..ready] {
+                match event.data() {
+                    CONTROL_QUEUE => {
+                        if let Err(e) = self.control_evt.read() {
+                            error!("Failed to read control_evt: {e:?}");
+                            continue;
+                        }
+                        if self.process_queue(&mut virtio_gpu, &self.control_queue.clone())
+                            && let Err(e) = self.interrupt.try_signal_used_queue()
+                        {
+                            error!("Error signaling queue: {e:?}");
+                        }
+                    }
+                    DISPLAY_CHANGE => {
+                        virtio_gpu.update_displays();
+                        self.display_events.display_changed();
+                        if let Err(e) = self.interrupt.try_signal_config_change() {
+                            error!("gpu worker: cannot signal a display change: {e:?}");
+                        }
+                    }
+                    _ => {}
+                }
             }
         }
     }

@@ -48,6 +48,7 @@ typedef void* KrunVhostUserDevice;
 typedef void* KrunGpuDevice;
 typedef void* KrunInputDevice;
 typedef void* KrunDisplayInfoWriter;
+typedef void* KrunEventRx;
 typedef void* KrunAttachDevice; /* KrunRtcDevice | KrunFsDevice | KrunConsoleDevice | KrunBlockDevice | KrunNetDevice | KrunGpuDevice | KrunInputDevice | KrunVhostUserDevice | KrunBalloonDevice | KrunRngDevice | KrunVsockDevice */
 typedef void* KrunDeviceManager; /* KrunMmioDeviceManager | KrunPciDeviceManager */
 typedef void* KrunDisplayBackend; /* KrunVtableDisplayBackend */
@@ -60,7 +61,7 @@ typedef void* KrunPushStr; /* KrunVtablePushStr */
 #ifndef KRUN_PRIMITIVES_DEFINED
 #define KRUN_PRIMITIVES_DEFINED
 
-typedef void* KrunObject; /* KrunDeviceError | KrunPayloadError | KrunBuildError | KrunVmmControlError | KrunLogError | KrunDisplayBackendError | KrunInputBackendError | KrunMmioDeviceManager | KrunPciDeviceManager | KrunFsDevice | KrunConsoleDevice | KrunConsoleBuilder | KrunFsOverlay | KrunPayload | KrunNitroConfig | KrunVmmBuilder | KrunVmm | KrunVmmHandle | KrunBalloonDevice | KrunRngDevice | KrunRtcDevice | KrunVsockDevice | KrunBlockDevice | KrunNetDevice | KrunVhostUserDevice | KrunGpuDevice | KrunInputDevice | KrunDisplayInfoWriter */
+typedef void* KrunObject; /* KrunDeviceError | KrunPayloadError | KrunBuildError | KrunVmmControlError | KrunLogError | KrunDisplayBackendError | KrunInputBackendError | KrunMmioDeviceManager | KrunPciDeviceManager | KrunFsDevice | KrunConsoleDevice | KrunConsoleBuilder | KrunFsOverlay | KrunPayload | KrunNitroConfig | KrunVmmBuilder | KrunVmm | KrunVmmHandle | KrunBalloonDevice | KrunRngDevice | KrunRtcDevice | KrunVsockDevice | KrunBlockDevice | KrunNetDevice | KrunVhostUserDevice | KrunGpuDevice | KrunInputDevice | KrunDisplayInfoWriter | KrunEventRx */
 
 typedef uint64_t KrunResult;
 #define KRUN_RESULT_SUCCESS 0
@@ -1290,6 +1291,26 @@ typedef KrunResult (*krun_display_info_writer_edid_name_fn)(KrunDisplayInfoWrite
 void krun_display_info_writer_destroy(KrunDisplayInfoWriter handle);
 typedef void (*krun_display_info_writer_destroy_fn)(KrunDisplayInfoWriter handle);
 
+#if (defined(__unix__) || defined(__APPLE__))
+/* ========================================================================
+ * EventRx
+ * ======================================================================== */
+
+/**
+ * Wraps a descriptor that becomes readable when the event fires.
+ *
+ * The descriptor must stay open for as long as the returned value is used.
+ * This does not transfer ownership: the caller remains responsible for the
+ * descriptor, including returning it to a non-triggered state when
+ * appropriate.
+ */
+KrunEventRx krun_event_rx_new(int fd);
+typedef KrunEventRx (*krun_event_rx_new_fn)(int fd);
+
+void krun_event_rx_destroy(KrunEventRx handle);
+typedef void (*krun_event_rx_destroy_fn)(KrunEventRx handle);
+#endif
+
 /* ========================================================================
  * DeviceManager (dispatch)
  * ======================================================================== */
@@ -1401,6 +1422,14 @@ typedef struct {
      * store an owned KrunDisplayBackendError for that result in *err_out or, for a
      * payload-free error, leave *err_out NULL. */
     KrunResult (*present_dmabuf)(void* self_data, uint32_t scanout_id, const KrunRect* damage_area, KrunError* err_out);
+#if (defined(__unix__) || defined(__APPLE__))
+    /* On success, return an owned handle and leave *err_out NULL.
+     * On error, return NULL and store an owned KrunDisplayBackendError in *err_out. */
+    KrunEventRx (*display_change_event)(void* self_data, KrunError* err_out);
+#endif
+#if !((defined(__unix__) || defined(__APPLE__)))
+    void (*__reserved_11)(void); /* reserved slot 11 */
+#endif
 } KrunDisplayBackendVtable;
 
 /* ========================================================================
@@ -1485,6 +1514,25 @@ typedef KrunResult (*krun_display_backend_configure_scanout_dmabuf_fn)(KrunDispl
 /** Presents the dmabuf currently attached to `scanout_id`. */
 KrunResult krun_display_backend_present_dmabuf(KrunDisplayBackend handle, uint32_t scanout_id, const KrunRect* damage_area, KrunError* err_out);
 typedef KrunResult (*krun_display_backend_present_dmabuf_fn)(KrunDisplayBackend handle, uint32_t scanout_id, const KrunRect* damage_area, KrunError* err_out);
+
+#if (defined(__unix__) || defined(__APPLE__))
+/**
+ * An event that fires when the displays change, such as when a window
+ * is resized. The device then asks for every display again with
+ * [`DisplayBackend::display_info`] and tells the guest.
+ *
+ * The device asks once, after creating the backend, and waits on the
+ * descriptor for as long as the backend lives, so the backend keeps it
+ * open until it is dropped. The device never reads from it: the backend
+ * resets it. A backend without changes returns
+ * [`DisplayBackendError::MethodNotSupported`], the default.
+ *
+ * The built-in GPU device supports this; vhost-user GPU devices do not
+ * ask for it yet.
+ */
+KrunEventRx krun_display_backend_display_change_event(KrunDisplayBackend handle, KrunError* err_out);
+typedef KrunEventRx (*krun_display_backend_display_change_event_fn)(KrunDisplayBackend handle, KrunError* err_out);
+#endif
 
 void krun_display_backend_destroy(KrunDisplayBackend handle);
 typedef void (*krun_display_backend_destroy_fn)(KrunDisplayBackend handle);

@@ -4,9 +4,7 @@ use std::env;
 #[cfg(target_os = "linux")]
 use std::ffi::OsString;
 use std::io::IoSliceMut;
-use std::os::fd::OwnedFd;
-#[cfg(target_os = "linux")]
-use std::os::fd::{AsFd, AsRawFd};
+use std::os::fd::{AsFd, AsRawFd, OwnedFd, RawFd};
 #[cfg(target_os = "linux")]
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -21,7 +19,9 @@ use super::protocol::{
 use crate::virtio::CrossDomainChannel;
 #[cfg(target_os = "macos")]
 use crossbeam_channel::{Sender, unbounded};
-use krun_display::{DisplayBackend, DisplayBackendFactory, Rect, ResourceFormat};
+use krun_display::{
+    DisplayBackend, DisplayBackendError, DisplayBackendFactory, Rect, ResourceFormat,
+};
 use libc::c_void;
 #[cfg(any(
     all(target_os = "linux", feature = "virgl_resource_map2"),
@@ -493,6 +493,25 @@ impl<B: DisplayBackend> VirtioGpu<B> {
             #[cfg(target_os = "macos")]
             map_sender,
         }
+    }
+
+    /// The descriptor the backend fires when its displays change, if it has
+    /// one. The backend keeps it open for as long as it lives.
+    pub fn display_change_fd(&self) -> Option<RawFd> {
+        match self.display_backend.display_change_event() {
+            Ok(event) => Some(event.as_fd().as_raw_fd()),
+            Err(DisplayBackendError::MethodNotSupported) => None,
+            Err(e) => {
+                warn!("display backend has no change event: {e}");
+                None
+            }
+        }
+    }
+
+    /// Asks the backend to describe every display again.
+    pub fn update_displays(&mut self) {
+        let count = self.displays.len() as u32;
+        self.displays = query_displays(&mut self.display_backend, count);
     }
 
     // Non-public function -- no doc comment needed!

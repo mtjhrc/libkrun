@@ -1,5 +1,6 @@
 use std::io::Write;
 use std::mem::size_of;
+use std::sync::Arc;
 
 #[cfg(target_os = "macos")]
 use crossbeam_channel::Sender;
@@ -12,6 +13,7 @@ use super::super::{
 use super::defs;
 use super::defs::uapi;
 use super::defs::uapi::virtio_gpu_config;
+use super::display_events::DisplayEvents;
 use super::virtio_gpu::GpuBackendConfig;
 use super::worker::Worker;
 use crate::virtio::InterruptTransport;
@@ -47,6 +49,7 @@ pub struct Gpu<F> {
     num_scanouts: u32,
     display_backend: Option<F>,
     blob_alignment: u32,
+    display_events: Arc<DisplayEvents>,
 }
 
 impl<F: DisplayBackendFactory + 'static> Gpu<F> {
@@ -68,6 +71,7 @@ impl<F: DisplayBackendFactory + 'static> Gpu<F> {
             export_table: None,
             num_scanouts,
             display_backend: Some(display_backend),
+            display_events: Arc::default(),
             // Blobs are mapped into the guest in host pages, which can be
             // larger than the guest's (16 KiB on Apple silicon).
             blob_alignment: unsafe { libc::sysconf(libc::_SC_PAGESIZE) } as u32,
@@ -174,7 +178,7 @@ impl<F: DisplayBackendFactory + 'static> VirtioDevice for Gpu<F> {
 
     fn read_config(&self, offset: u64, mut data: &mut [u8]) {
         let config = virtio_gpu_config {
-            events_read: 0,
+            events_read: self.display_events.pending(),
             events_clear: 0,
             num_scanouts: self.num_scanouts,
             num_capsets: self.num_capsets,
@@ -195,6 +199,20 @@ impl<F: DisplayBackendFactory + 'static> VirtioDevice for Gpu<F> {
     }
 
     fn write_config(&mut self, offset: u64, data: &[u8]) {
+        // Only `events_clear` is writable: the guest acknowledges events by
+        // writing back the bits it read.
+        let events_clear = std::mem::offset_of!(virtio_gpu_config, events_clear) as u64;
+        if offset == events_clear
+            && let Ok(bits) = <[u8; 4]>::try_from(data)
+        {
+            if self.display_events.clear(u32::from_le_bytes(bits))
+                && let DeviceState::Activated(_, interrupt) = &self.device_state
+                && let Err(e) = interrupt.try_signal_config_change()
+            {
+                error!("gpu: cannot signal a display change: {e:?}");
+            }
+            return;
+        }
         warn!(
             "gpu: guest driver attempted to write device config (offset={:x}, len={:x})",
             offset,
@@ -239,6 +257,7 @@ impl<F: DisplayBackendFactory + 'static> VirtioDevice for Gpu<F> {
             self.display_backend
                 .take()
                 .ok_or(ActivateError::BadActivate)?,
+            self.display_events.clone(),
         );
         worker.run(backend_config);
 
@@ -280,5 +299,57 @@ mod tests {
         gpu.read_config(16, &mut data);
         let page_size = unsafe { libc::sysconf(libc::_SC_PAGESIZE) } as u32;
         assert_eq!(u32::from_le_bytes(data), page_size);
+    }
+
+    #[test]
+    fn guest_clear_raises_a_held_display_change() {
+        use crate::virtio::gpu::protocol::VIRTIO_GPU_EVENT_DISPLAY;
+        use crate::virtio::{InterruptHandler, InterruptType};
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use vm_memory::GuestAddress;
+
+        #[derive(Default)]
+        struct ConfigChanges(AtomicUsize);
+
+        impl InterruptHandler for ConfigChanges {
+            fn try_signal(&self, interrupt: InterruptType) -> Result<(), crate::Error> {
+                if matches!(interrupt, InterruptType::ConfigChange) {
+                    self.0.fetch_add(1, Ordering::SeqCst);
+                }
+                Ok(())
+            }
+        }
+
+        let mut gpu = Gpu::new(
+            GpuBackendConfig::default(),
+            1,
+            NoopDisplayBackend,
+            #[cfg(target_os = "macos")]
+            crossbeam_channel::unbounded().0,
+        )
+        .unwrap();
+        let changes = Arc::new(ConfigChanges::default());
+        let mem = GuestMemoryMmap::from_ranges(&[(GuestAddress(0), 0x1000)]).unwrap();
+        gpu.device_state =
+            DeviceState::Activated(mem, InterruptTransport::from_handler(changes.clone()));
+        let events_read = |gpu: &Gpu<NoopDisplayBackend>| {
+            let mut events = [0u8; 4];
+            gpu.read_config(0, &mut events);
+            u32::from_le_bytes(events)
+        };
+
+        // The guest has read the first change when the second arrives.
+        gpu.display_events.display_changed();
+        gpu.display_events.display_changed();
+        assert_eq!(events_read(&gpu), VIRTIO_GPU_EVENT_DISPLAY);
+
+        // Clearing the first raises the second.
+        gpu.write_config(4, &VIRTIO_GPU_EVENT_DISPLAY.to_le_bytes());
+        assert_eq!(events_read(&gpu), VIRTIO_GPU_EVENT_DISPLAY);
+        assert_eq!(changes.0.load(Ordering::SeqCst), 1);
+
+        gpu.write_config(4, &VIRTIO_GPU_EVENT_DISPLAY.to_le_bytes());
+        assert_eq!(events_read(&gpu), 0);
+        assert_eq!(changes.0.load(Ordering::SeqCst), 1);
     }
 }

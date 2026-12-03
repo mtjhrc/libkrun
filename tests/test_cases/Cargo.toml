@@ -20,11 +20,13 @@ dynamic-linking = [
     "krun-cdylib/blk",
     "krun-cdylib/net",
     "krun-cdylib/input",
+    "krun-cdylib/gpu",
     "krun-cdylib/ffier-dynlookup",
     "krun-init-cdylib",
     "krun-init-cdylib/ffier-strong",
 ]
 input = ["krun?/input", "krun-cdylib?/input"]
+gpu = ["krun?/gpu", "krun-cdylib?/gpu"]
 guest = []
 tsi-fault-injection = ["krun?/tsi-fault-injection"]
 

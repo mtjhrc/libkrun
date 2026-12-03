@@ -286,7 +286,7 @@ version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "10d60334b3b2e7c9d91ef8150abfb6fa4c1c39ebbcf4a81c2e346aad939fee3e"
 dependencies = [
- "thiserror",
+ "thiserror 2.0.19",
 ]
 
 [[package]]
@@ -581,6 +581,7 @@ dependencies = [
  "crossbeam-channel",
  "imago",
  "krun-arch",
+ "krun-display",
  "krun-hvf",
  "krun-input",
  "krun-polly",
@@ -594,12 +595,23 @@ dependencies = [
  "lru",
  "nix 0.30.1",
  "rand",
+ "rutabaga_gfx",
+ "thiserror 2.0.19",
  "virtio-bindings",
  "vm-fdt",
  "vm-memory",
  "vmm-sys-util",
  "windows-sys",
  "zerocopy",
+]
+
+[[package]]
+name = "krun-display"
+version = "0.1.0"
+dependencies = [
+ "ffier",
+ "krun-utils",
+ "thiserror 2.0.19",
 ]
 
 [[package]]
@@ -621,7 +633,7 @@ dependencies = [
  "libkrun",
  "serde",
  "serde_json",
- "thiserror",
+ "thiserror 2.0.19",
 ]
 
 [[package]]
@@ -649,7 +661,7 @@ name = "krun-input"
 version = "0.1.0"
 dependencies = [
  "ffier",
- "thiserror",
+ "thiserror 2.0.19",
 ]
 
 [[package]]
@@ -737,6 +749,7 @@ dependencies = [
  "krun-arch-gen",
  "krun-cpuid",
  "krun-devices",
+ "krun-display",
  "krun-hvf",
  "krun-input",
  "krun-kernel",
@@ -751,7 +764,7 @@ dependencies = [
  "log",
  "nix 0.30.1",
  "once_cell",
- "thiserror",
+ "thiserror 2.0.19",
  "vm-memory",
  "vmm-sys-util",
  "windows-sys",
@@ -819,11 +832,33 @@ dependencies = [
 ]
 
 [[package]]
+name = "mach2"
+version = "0.7.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b0d28e293f2b8c9d2b2d1c0193bd3c1cbdc0d2cf396888dc01162f7cf9d6c3f3"
+
+[[package]]
 name = "macros"
 version = "0.0.0"
 dependencies = [
  "quote",
  "syn 2.0.119",
+]
+
+[[package]]
+name = "magma-gpu"
+version = "0.1.91"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c6e18afe95d4966b78781c02551a84af97c97205220f7f7f4d3beab2284ea4d9"
+dependencies = [
+ "cfg-if",
+ "libc",
+ "log",
+ "mach2",
+ "remain",
+ "rustix",
+ "thiserror 2.0.19",
+ "zerocopy",
 ]
 
 [[package]]
@@ -1040,6 +1075,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d6f6ff9a378485b298a5286656da665ba74413d36db0979633275d2e708145d4"
 
 [[package]]
+name = "remain"
+version = "0.2.16"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2b297d1baead74bf76361e49ed016060bd829633361b68500d2e7ea3e66ab6a4"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 3.0.3",
+]
+
+[[package]]
 name = "runner"
 version = "0.0.0"
 dependencies = [
@@ -1072,6 +1118,24 @@ dependencies = [
  "libc",
  "linux-raw-sys",
  "windows-sys",
+]
+
+[[package]]
+name = "rutabaga_gfx"
+version = "0.1.90"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "70cb7d48fd9a6b612304826130dfa1d777f4c31a956d42f1a4045d24c7dd172f"
+dependencies = [
+ "cfg-if",
+ "libc",
+ "log",
+ "magma-gpu",
+ "pkg-config",
+ "remain",
+ "serde",
+ "serde_json",
+ "thiserror 1.0.69",
+ "zerocopy",
 ]
 
 [[package]]
@@ -1207,11 +1271,31 @@ dependencies = [
 
 [[package]]
 name = "thiserror"
+version = "1.0.69"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b6aaf5339b578ea85b50e080feb250a3e8ae8cfcdff9a461c9ec2904bc923f52"
+dependencies = [
+ "thiserror-impl 1.0.69",
+]
+
+[[package]]
+name = "thiserror"
 version = "2.0.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "09a43598840e33d5b0331f38c5e30d13bb11c11210a4b58f0d9b18a5a5eefcd9"
 dependencies = [
- "thiserror-impl",
+ "thiserror-impl 2.0.19",
+]
+
+[[package]]
+name = "thiserror-impl"
+version = "1.0.69"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4fee6c4efc90059e10f81e6d42c60a18f76588c3d74cb83a0b242a2b6c7504c1"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
 ]
 
 [[package]]
@@ -1293,7 +1377,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9b55e753c7725603745cb32b2287ef7ef3da05c03c7702cda3fa8abe25ae0465"
 dependencies = [
  "libc",
- "thiserror",
+ "thiserror 2.0.19",
  "winapi",
 ]
 
