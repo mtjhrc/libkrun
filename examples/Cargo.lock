@@ -223,7 +223,7 @@ checksum = "877a4ace8713b0bcf2a4e7eec82529c029f1d0619886d18145fea96c3ffe5c0f"
 [[package]]
 name = "ffier"
 version = "0.3.1"
-source = "git+https://github.com/mtjhrc/ffier.git?rev=a110486#a1104863bb0e1f39933ebcabb6f0ad33daa6e2b1"
+source = "git+https://github.com/mtjhrc/ffier.git?rev=8a753a1#8a753a140eaf3fdddd34897645d9f09fdca74618"
 dependencies = [
  "ffier-bridge",
  "ffier-builtins",
@@ -234,7 +234,7 @@ dependencies = [
 [[package]]
 name = "ffier-bridge"
 version = "0.3.1"
-source = "git+https://github.com/mtjhrc/ffier.git?rev=a110486#a1104863bb0e1f39933ebcabb6f0ad33daa6e2b1"
+source = "git+https://github.com/mtjhrc/ffier.git?rev=8a753a1#8a753a140eaf3fdddd34897645d9f09fdca74618"
 dependencies = [
  "ffier-rt",
 ]
@@ -242,7 +242,7 @@ dependencies = [
 [[package]]
 name = "ffier-builtins"
 version = "0.3.1"
-source = "git+https://github.com/mtjhrc/ffier.git?rev=a110486#a1104863bb0e1f39933ebcabb6f0ad33daa6e2b1"
+source = "git+https://github.com/mtjhrc/ffier.git?rev=8a753a1#8a753a140eaf3fdddd34897645d9f09fdca74618"
 dependencies = [
  "ffier-impl",
  "ffier-rt",
@@ -251,7 +251,7 @@ dependencies = [
 [[package]]
 name = "ffier-gen-rust-client"
 version = "0.3.1"
-source = "git+https://github.com/mtjhrc/ffier.git?rev=a110486#a1104863bb0e1f39933ebcabb6f0ad33daa6e2b1"
+source = "git+https://github.com/mtjhrc/ffier.git?rev=8a753a1#8a753a140eaf3fdddd34897645d9f09fdca74618"
 dependencies = [
  "ffier-schema",
  "serde_json",
@@ -260,7 +260,7 @@ dependencies = [
 [[package]]
 name = "ffier-impl"
 version = "0.3.1"
-source = "git+https://github.com/mtjhrc/ffier.git?rev=a110486#a1104863bb0e1f39933ebcabb6f0ad33daa6e2b1"
+source = "git+https://github.com/mtjhrc/ffier.git?rev=8a753a1#8a753a140eaf3fdddd34897645d9f09fdca74618"
 dependencies = [
  "ffier-schema",
  "proc-macro2",
@@ -272,12 +272,12 @@ dependencies = [
 [[package]]
 name = "ffier-rt"
 version = "0.3.1"
-source = "git+https://github.com/mtjhrc/ffier.git?rev=a110486#a1104863bb0e1f39933ebcabb6f0ad33daa6e2b1"
+source = "git+https://github.com/mtjhrc/ffier.git?rev=8a753a1#8a753a140eaf3fdddd34897645d9f09fdca74618"
 
 [[package]]
 name = "ffier-schema"
 version = "0.3.1"
-source = "git+https://github.com/mtjhrc/ffier.git?rev=a110486#a1104863bb0e1f39933ebcabb6f0ad33daa6e2b1"
+source = "git+https://github.com/mtjhrc/ffier.git?rev=8a753a1#8a753a140eaf3fdddd34897645d9f09fdca74618"
 dependencies = [
  "serde",
  "serde_json",
