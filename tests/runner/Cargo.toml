@@ -8,6 +8,7 @@ static = ["test_cases/static-linking"]
 ffi = ["test_cases/dynamic-linking"]
 tsi-fault-injection = ["test_cases/tsi-fault-injection"]
 input = ["test_cases/input"]
+gpu = ["test_cases/gpu"]
 
 [dependencies]
 test_cases = { path = "../test_cases" }

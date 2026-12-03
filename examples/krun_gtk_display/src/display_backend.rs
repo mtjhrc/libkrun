@@ -2,13 +2,16 @@ use crossbeam_channel::{Receiver, Sender, TrySendError, bounded};
 use gtk::{gdk::MemoryFormat, glib::Bytes};
 use krun::{
     DisplayBackend, DisplayBackendError, DisplayBackendFactory, DisplayInfoWriter, DmabufExport,
-    Rect, ResourceFormat,
+    EventRx, Rect, ResourceFormat,
 };
 use log::error;
 use std::collections::HashMap;
-use std::mem;
-use std::sync::Arc;
+use std::io;
+use std::mem::{self, size_of};
+use std::os::fd::{AsFd, AsRawFd, BorrowedFd};
 use std::sync::mpsc::{SyncSender, sync_channel};
+use std::sync::{Arc, Mutex};
+use utils::eventfd::{EFD_NONBLOCK, EventFd};
 use utils::pollable_channel::PollableChannelSender;
 
 /// Matches `VIRTIO_GPU_MAX_SCANOUTS`, the most scanouts a guest can ask for.
@@ -86,11 +89,54 @@ pub struct DisplaySettings {
     pub physical_size: Option<PhysicalSize>,
 }
 
+pub(crate) struct DisplayResize {
+    sizes: Mutex<[Option<(u32, u32)>; MAX_DISPLAYS]>,
+    changed: EventFd,
+}
+
+impl DisplayResize {
+    pub(crate) fn new() -> io::Result<Self> {
+        Ok(Self {
+            sizes: Mutex::default(),
+            changed: EventFd::new(EFD_NONBLOCK)?,
+        })
+    }
+
+    pub(crate) fn set_size(&self, scanout_id: u32, width: u32, height: u32) -> io::Result<()> {
+        let mut sizes = self.sizes.lock().unwrap();
+        let size = &mut sizes[scanout_id as usize];
+        if *size == Some((width, height)) {
+            return Ok(());
+        }
+
+        if let Err(error) = self.changed.write(1)
+            && error.kind() != io::ErrorKind::WouldBlock
+        {
+            return Err(error);
+        }
+        // A query woken by the event takes the same lock.
+        *size = Some((width, height));
+        Ok(())
+    }
+
+    pub(crate) fn size(&self, index: usize) -> Option<(u32, u32)> {
+        self.sizes.lock().unwrap()[index]
+    }
+}
+
+impl AsFd for DisplayResize {
+    fn as_fd(&self) -> BorrowedFd<'_> {
+        // SAFETY: self.changed owns the descriptor for the lifetime of self.
+        unsafe { BorrowedFd::borrow_raw(self.changed.as_raw_fd()) }
+    }
+}
+
 // Implements libkrun traits (callbacks) to provide a display implementation, by forwarding the
 // events to the `DisplayWorker`
 pub struct GtkDisplayBackend {
     channel: PollableChannelSender<DisplayEvent>,
     displays: Arc<[DisplaySettings]>,
+    resize: Option<Arc<DisplayResize>>,
     scanouts: [Option<Scanout>; MAX_DISPLAYS],
     /// Frames handed out by `alloc_frame` and not yet presented or discarded.
     frames: HashMap<u32, FrameState>,
@@ -111,12 +157,18 @@ impl GtkDisplayBackend {
         Self {
             channel,
             displays,
+            resize: None,
             scanouts: Default::default(),
             frames: HashMap::new(),
             next_frame_id: 1,
             #[cfg(target_os = "linux")]
             next_dmabuf_id: 1,
         }
+    }
+
+    pub(crate) fn with_resize(mut self, resize: Arc<DisplayResize>) -> Self {
+        self.resize = Some(resize);
+        self
     }
 }
 
@@ -128,10 +180,9 @@ impl DisplayBackendFactory for GtkDisplayBackend {
     }
 
     fn create(&mut self) -> Result<GtkDisplayBackend, DisplayBackendError> {
-        Ok(GtkDisplayBackend::new(
-            self.channel.clone(),
-            self.displays.clone(),
-        ))
+        let mut backend = GtkDisplayBackend::new(self.channel.clone(), self.displays.clone());
+        backend.resize = self.resize.clone();
+        Ok(backend)
     }
 }
 
@@ -141,11 +192,17 @@ impl DisplayBackend for GtkDisplayBackend {
         index: u32,
         mut info: DisplayInfoWriter<'_>,
     ) -> Result<(), DisplayBackendError> {
+        let index = index as usize;
         let display = self
             .displays
-            .get(index as usize)
+            .get(index)
             .ok_or(DisplayBackendError::InvalidParam)?;
-        info.size(display.width, display.height);
+        let (width, height) = self
+            .resize
+            .as_ref()
+            .and_then(|resize| resize.size(index))
+            .unwrap_or((display.width, display.height));
+        info.size(width, height);
         if let Some(refresh_rate) = display.refresh_rate {
             info.refresh_rate(refresh_rate);
         }
@@ -157,6 +214,14 @@ impl DisplayBackend for GtkDisplayBackend {
             }
         }
         Ok(())
+    }
+
+    fn display_change_event(&self) -> Result<EventRx<'_>, DisplayBackendError> {
+        let resize = self
+            .resize
+            .as_ref()
+            .ok_or(DisplayBackendError::MethodNotSupported)?;
+        Ok(EventRx::from_fd(resize.as_fd(), size_of::<u64>(), 0))
     }
 
     fn configure_scanout(

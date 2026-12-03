@@ -1,4 +1,5 @@
 mod device;
+mod display_events;
 mod protocol;
 pub(crate) mod virtio_gpu;
 mod worker;

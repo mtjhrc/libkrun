@@ -1,4 +1,5 @@
 use super::scanout_paintable::ScanoutPaintable;
+use crate::display_backend::DisplayResize;
 use crate::{Axis, DisplayEvent, DisplayInputOptions, TouchArea, TouchScreenOptions};
 use krun::DisplayBackendError;
 #[cfg(target_os = "linux")]
@@ -6,7 +7,7 @@ use krun::DmabufExport;
 use krun::Rect;
 use krun::{InputEvent, InputEventType};
 use log::{debug, trace, warn};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 #[cfg(target_os = "linux")]
 use std::collections::HashMap;
 use std::collections::HashSet;
@@ -15,7 +16,6 @@ use std::iter;
 use std::ops::Deref;
 use std::os::fd::AsRawFd;
 use std::rc::Rc;
-#[cfg(target_os = "linux")]
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -27,7 +27,7 @@ use crate::input_constants::{
     SYN_REPORT,
 };
 use gtk::{
-    AlertDialog, Align, Application, ApplicationWindow, Button, EventControllerKey,
+    AlertDialog, Align, Application, ApplicationWindow, Button, DrawingArea, EventControllerKey,
     EventControllerLegacy, EventControllerMotion, HeaderBar, Overlay, Picture, Revealer,
     RevealerTransitionType, Widget, Window,
     gdk::{self, EventSequence, EventType, MemoryFormat, ModifierType, TouchEvent},
@@ -342,6 +342,7 @@ impl ScanoutWindow {
         format: MemoryFormat,
         keyboard_event_tx: Option<EventSender>,
         per_display_inputs: Vec<(EventSender, DisplayInputOptions)>,
+        on_resize: impl Fn(u32, u32) + 'static,
     ) -> Self {
         let header_bar = HeaderBar::new();
         let window = ApplicationWindow::builder()
@@ -403,6 +404,16 @@ impl ScanoutWindow {
 
         let overlay = build_overlay(window.as_ref());
         overlay.set_child(Some(&picture));
+        // A non-interactive overlay tracks the content area without measuring
+        // the titlebar or depending on the guest texture's dimensions.
+        let resize_area = DrawingArea::builder().can_target(false).build();
+        let last_size = Cell::new((display_width, display_height));
+        resize_area.connect_resize(move |_, width, height| {
+            if width > 0 && height > 0 && last_size.replace((width, height)) != (width, height) {
+                on_resize(width as u32, height as u32);
+            }
+        });
+        overlay.add_overlay(&resize_area);
         window.set_child(Some(&overlay));
         window.set_visible(true);
 
@@ -746,6 +757,7 @@ pub struct DisplayWorker {
     app: Application,
     app_name: String,
     rx: PollableChannelReciever<DisplayEvent>,
+    resize: Arc<DisplayResize>,
     keyboard_event_tx: Option<EventSender>,
     per_display_inputs: Vec<Vec<(PollableChannelSender<InputEvent>, DisplayInputOptions)>>,
     scanouts: RefCell<[Option<ScanoutWindow>; MAX_DISPLAYS]>,
@@ -758,6 +770,7 @@ impl DisplayWorker {
         app: Application,
         app_name: String,
         rx: PollableChannelReciever<DisplayEvent>,
+        resize: Arc<DisplayResize>,
         keyboard_event_tx: Option<EventSender>,
         per_display_inputs: Vec<Vec<(PollableChannelSender<InputEvent>, DisplayInputOptions)>>,
     ) -> Self {
@@ -765,12 +778,45 @@ impl DisplayWorker {
             app,
             app_name,
             rx,
+            resize,
             keyboard_event_tx,
             per_display_inputs,
             scanouts: Default::default(),
             #[cfg(target_os = "linux")]
             imported_dmabufs: RefCell::new(HashMap::new()),
         }
+    }
+
+    fn create_scanout(
+        &self,
+        scanout_id: u32,
+        (display_width, display_height): (u32, u32),
+        (width, height): (u32, u32),
+        format: MemoryFormat,
+    ) -> ScanoutWindow {
+        let resize = self.resize.clone();
+        ScanoutWindow::new(
+            &self.app,
+            &format!(
+                "{name} - display {scanout_id} ({width}x{height})",
+                name = self.app_name
+            ),
+            display_width as i32,
+            display_height as i32,
+            width as i32,
+            height as i32,
+            format,
+            self.keyboard_event_tx.clone(),
+            self.per_display_inputs
+                .get(scanout_id as usize)
+                .cloned()
+                .unwrap_or_default(),
+            move |width, height| {
+                if let Err(error) = resize.set_size(scanout_id, width, height) {
+                    warn!("Failed to notify scanout {scanout_id} resize: {error}");
+                }
+            },
+        )
     }
 
     fn handle_event(&self) {
@@ -794,22 +840,11 @@ impl DisplayWorker {
                         debug!(
                             "Enable scanout {scanout_id} width={width} height={height} format={format:?}"
                         );
-                        scanouts[scanout_id as usize] = Some(ScanoutWindow::new(
-                            &self.app,
-                            &format!(
-                                "{name} - display {scanout_id} ({width}x{height})",
-                                name = self.app_name
-                            ),
-                            display_width as i32,
-                            display_height as i32,
-                            width as i32,
-                            height as i32,
+                        scanouts[scanout_id as usize] = Some(self.create_scanout(
+                            scanout_id,
+                            (display_width, display_height),
+                            (width, height),
                             format,
-                            self.keyboard_event_tx.clone(),
-                            self.per_display_inputs
-                                .get(scanout_id as usize)
-                                .cloned()
-                                .unwrap_or_default(),
                         ));
                     }
                 }
@@ -863,24 +898,11 @@ impl DisplayWorker {
                             "Enable DMABUF scanout {scanout_id} width={} height={}",
                             dmabuf.width, dmabuf.height
                         );
-                        scanouts[scanout_id as usize] = Some(ScanoutWindow::new(
-                            &self.app,
-                            &format!(
-                                "{name} - display {scanout_id} ({width}x{height})",
-                                name = self.app_name,
-                                width = dmabuf.width,
-                                height = dmabuf.height
-                            ),
-                            display_width as i32,
-                            display_height as i32,
-                            dmabuf.width as i32,
-                            dmabuf.height as i32,
+                        scanouts[scanout_id as usize] = Some(self.create_scanout(
+                            scanout_id,
+                            (display_width, display_height),
+                            (dmabuf.width, dmabuf.height),
                             gtk::gdk::MemoryFormat::B8g8r8a8, // Default format, not used for DMABUF
-                            self.keyboard_event_tx.clone(),
-                            self.per_display_inputs
-                                .get(scanout_id as usize)
-                                .cloned()
-                                .unwrap_or_default(),
                         ));
                     }
 
@@ -950,6 +972,7 @@ impl DisplayWorker {
     pub fn run(
         app_name: String,
         rx: PollableChannelReciever<DisplayEvent>,
+        resize: Arc<DisplayResize>,
         keyboard_tx: Option<EventSender>,
         per_display_inputs: Vec<Vec<(PollableChannelSender<InputEvent>, DisplayInputOptions)>>,
     ) {
@@ -965,6 +988,7 @@ impl DisplayWorker {
             app.clone(),
             app_name,
             rx,
+            resize,
             keyboard_tx,
             per_display_inputs,
         ));
@@ -981,7 +1005,74 @@ impl DisplayWorker {
 
 #[cfg(test)]
 mod tests {
-    use super::{Axis, TouchArea, TouchEventSequencedSender};
+    use super::*;
+    use std::os::fd::AsFd;
+    use std::thread;
+    use std::time::Instant;
+    use utils::epoll::{ControlOperation, Epoll, EpollEvent, EventSet};
+    use utils::event::EventRx;
+    use utils::pollable_channel::pollable_channel;
+
+    #[test]
+    #[ignore = "requires a GTK display"]
+    fn window_resize_updates_only_its_scanout() {
+        gtk::test_synced(|| {
+            let app = Application::builder().build();
+            app.register(None::<&Cancellable>).unwrap();
+            let (_tx, rx) = pollable_channel().unwrap();
+            let resize = Arc::new(DisplayResize::new().unwrap());
+            let event = EventRx::from_fd(resize.as_fd(), size_of::<u64>(), 0);
+            let mut epoll = Epoll::new().unwrap();
+            epoll
+                .ctl(
+                    ControlOperation::Add,
+                    event.as_fd().as_raw_fd(),
+                    &EpollEvent::new(EventSet::IN, 0),
+                )
+                .unwrap();
+            let mut ready = [EpollEvent::default()];
+            let worker =
+                DisplayWorker::new(app, "Resize test".into(), rx, resize.clone(), None, vec![]);
+            let scanout = worker.create_scanout(1, (640, 480), (640, 480), MemoryFormat::B8g8r8a8);
+            let content = scanout.window.child().unwrap();
+            let context = glib::MainContext::default();
+            let wait_for = |what, ready: &dyn Fn() -> bool| {
+                let start = Instant::now();
+                while !ready() {
+                    assert!(
+                        start.elapsed() < Duration::from_secs(3),
+                        "GTK layout timed out waiting for {what}. Content is {}x{}, reported size is {:?}",
+                        content.width(),
+                        content.height(),
+                        resize.size(1),
+                    );
+                    if !context.iteration(false) {
+                        thread::sleep(Duration::from_millis(5));
+                    }
+                }
+            };
+
+            wait_for("the initial size", &|| {
+                content.width() == 640 && content.height() == 480
+            });
+            assert_eq!(resize.size(1), None);
+            assert_eq!(epoll.wait(1, 0, &mut ready).unwrap(), 0);
+
+            let window_height = scanout.window.height();
+            scanout.window.set_default_size(720, window_height);
+            wait_for("the resized scanout", &|| {
+                resize.size(1) == Some((720, 480))
+            });
+            assert_eq!(epoll.wait(1, 0, &mut ready).unwrap(), 1);
+            event.drain().unwrap();
+            scanout.window.set_default_size(600, window_height - 80);
+            wait_for("the shrunken scanout", &|| {
+                resize.size(1) == Some((600, 400))
+            });
+            assert_eq!(epoll.wait(1, 0, &mut ready).unwrap(), 1);
+            assert_eq!(resize.size(0), None);
+        });
+    }
 
     #[test]
     fn maps_signed_touchscreen_coordinates() {
