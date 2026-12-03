@@ -14,13 +14,14 @@ use std::os::unix::net::UnixStream;
 use std::sync::{Arc, Mutex};
 
 use krun_display::{
-    DisplayBackendFactory, DisplayBackendInstance, DmabufExport, DmabufPlane, ResourceFormat,
+    DisplayBackend, DisplayBackendFactory, DmabufExport, DmabufPlane, ResourceFormat,
 };
 use log::{debug, error, warn};
 use nix::sys::socket::{ControlMessage, ControlMessageOwned, MsgFlags, recvmsg, sendmsg};
 use polly::event_manager::{EventManager, Subscriber};
 use utils::epoll::{EpollEvent, EventSet};
 use utils::eventfd::{EFD_NONBLOCK, EventFd};
+use utils::thread_bound::ThreadBound;
 use vhost::vhost_user::gpu_message::{
     GpuBackendReq, VhostUserGpuDMABUFScanout, VhostUserGpuDMABUFScanout2, VhostUserGpuHeaderFlag,
     VhostUserGpuScanout, VhostUserGpuUpdate, VirtioGpuDisplayOne, VirtioGpuRect,
@@ -37,7 +38,7 @@ use vhost::{VhostBackend, VhostUserMemoryRegionInfo, VringConfigData};
 use vm_memory::{Address, ByteValued, GuestMemoryBackend, GuestMemoryMmap, GuestMemoryRegion};
 use vmm_sys_util::eventfd::EventFd as VhostEventFd;
 
-use crate::display::{DisplayInfo, edid_bytes, query_displays};
+use crate::display::{DisplayInfo, NoopDisplayBackend, edid_bytes, query_displays};
 use crate::virtio::{
     ActivateError, ActivateResult, DeviceQueue, DeviceState, InterruptTransport, QueueConfig,
     VirtioDevice, VirtioShmRegion,
@@ -214,8 +215,9 @@ impl VhostUserFrontendReqHandlerMut for BackendReqInner {
 /// Generic vhost-user device wrapper.
 ///
 /// This wraps a vhost-user backend connection and implements the VirtioDevice
-/// trait, allowing it to be used like any other virtio device in libkrun.
-pub struct VhostUserDevice {
+/// trait, allowing it to be used like any other virtio device in libkrun. A
+/// GPU device presents its scanouts through a display backend created from `F`.
+pub struct VhostUserDevice<F: DisplayBackendFactory = NoopDisplayBackend> {
     /// Vhost-user frontend connection
     frontend: Arc<Mutex<Frontend>>,
 
@@ -261,36 +263,16 @@ pub struct VhostUserDevice {
 
     /// Handler for backend-to-frontend requests (BACKEND_REQ protocol feature)
     backend_req_handler: Option<FrontendReqHandler<Mutex<BackendReqInner>>>,
-    display_backend: Option<Box<dyn DisplayBackendFactory>>,
+    display_backend: Option<F>,
 
-    display_instance: Option<EpollThreadLocal<DisplayBackendInstance>>,
+    /// Created and used on the epoll thread that processes this device.
+    display_instance: Option<ThreadBound<F::Instance>>,
     /// The dmabuf currently attached to each scanout, so it can be released once
     /// the backend switches to a new one.
     scanout_dmabufs: HashMap<u32, u32>,
 }
 
-struct EpollThreadLocal<T>(T);
-
-// SAFETY: VhostUserDevice is registered with a single EventManager and its
-// Subscriber::process() is always called from the same epoll thread. The
-// DisplayBackendInstance inside is created and used exclusively in that
-// callback, so it never actually crosses a thread boundary.
-unsafe impl<T> Send for EpollThreadLocal<T> {}
-
-impl<T> std::ops::Deref for EpollThreadLocal<T> {
-    type Target = T;
-    fn deref(&self) -> &T {
-        &self.0
-    }
-}
-
-impl<T> std::ops::DerefMut for EpollThreadLocal<T> {
-    fn deref_mut(&mut self) -> &mut T {
-        &mut self.0
-    }
-}
-
-impl VhostUserDevice {
+impl<F: DisplayBackendFactory> VhostUserDevice<F> {
     /// Create a new vhost-user device by connecting to a socket.
     ///
     /// # Arguments
@@ -310,7 +292,7 @@ impl VhostUserDevice {
         device_name: String,
         num_queues: u16,
         queue_sizes: &[u16],
-        display_backend: Option<Box<dyn DisplayBackendFactory>>,
+        display_backend: Option<F>,
     ) -> IoResult<Self> {
         debug!(
             "Connecting to vhost-user backend at {}",
@@ -617,7 +599,7 @@ impl VhostUserDevice {
     }
 }
 
-impl VirtioDevice for VhostUserDevice {
+impl<F: DisplayBackendFactory + 'static> VirtioDevice for VhostUserDevice<F> {
     fn device_type(&self) -> u32 {
         self.device_type
     }
@@ -769,7 +751,7 @@ impl VirtioDevice for VhostUserDevice {
     }
 }
 
-impl VhostUserDevice {
+impl<F: DisplayBackendFactory> VhostUserDevice<F> {
     fn handle_gpu_socket_event(&mut self, event: &EpollEvent) {
         debug!("{}: GPU socket event received", self.device_name);
         let event_set = event.event_set();
@@ -968,14 +950,14 @@ impl VhostUserDevice {
         }
     }
 
-    fn get_display_instance(&mut self) -> Option<&mut DisplayBackendInstance> {
+    fn get_display_instance(&mut self) -> Option<&mut F::Instance> {
         if self.display_instance.is_none()
             && let Some(backend) = self.display_backend.as_mut()
         {
             match backend.create() {
                 Ok(mut instance) => {
                     self.gpu_display_info = query_displays(&mut instance, backend.display_count());
-                    self.display_instance = Some(EpollThreadLocal(instance));
+                    self.display_instance = Some(ThreadBound::new(instance));
                 }
                 Err(e) => {
                     error!(
@@ -986,7 +968,7 @@ impl VhostUserDevice {
                 }
             }
         }
-        self.display_instance.as_deref_mut()
+        self.display_instance.as_mut().map(ThreadBound::get_mut)
     }
 
     fn is_valid_scanout_id(&mut self, scanout_id: u32) -> bool {
@@ -1513,7 +1495,7 @@ impl VhostUserDevice {
     }
 }
 
-impl Subscriber for VhostUserDevice {
+impl<F: DisplayBackendFactory + 'static> Subscriber for VhostUserDevice<F> {
     fn process(&mut self, event: &EpollEvent, event_manager: &mut EventManager) {
         let source = event.fd();
         let activate_evt_fd = self.activate_evt.as_raw_fd();

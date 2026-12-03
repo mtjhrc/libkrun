@@ -32,7 +32,9 @@ const QUEUE_SIZE: u16 = 256;
 static QUEUE_CONFIG: [QueueConfig; defs::NUM_QUEUES] =
     [QueueConfig::new(QUEUE_SIZE); defs::NUM_QUEUES];
 
-pub struct Gpu {
+/// A virtio GPU device. Its worker thread creates the display backend from
+/// the factory `F` and keeps it there.
+pub struct Gpu<F> {
     pub(crate) avail_features: u64,
     pub(crate) acked_features: u64,
     pub(crate) device_state: DeviceState,
@@ -43,17 +45,17 @@ pub struct Gpu {
     map_sender: Sender<WorkerMessage>,
     export_table: Option<ExportTable>,
     num_scanouts: u32,
-    display_backend: Option<Box<dyn DisplayBackendFactory>>,
+    display_backend: Option<F>,
     blob_alignment: u32,
 }
 
-impl Gpu {
+impl<F: DisplayBackendFactory + 'static> Gpu<F> {
     pub fn new(
         backend_config: GpuBackendConfig,
         num_scanouts: u32,
-        display_backend: Box<dyn DisplayBackendFactory>,
+        display_backend: F,
         #[cfg(target_os = "macos")] map_sender: Sender<WorkerMessage>,
-    ) -> super::Result<Gpu> {
+    ) -> super::Result<Self> {
         Ok(Gpu {
             avail_features: AVAIL_FEATURES,
             acked_features: 0,
@@ -141,7 +143,7 @@ impl Gpu {
     */
 }
 
-impl VirtioDevice for Gpu {
+impl<F: DisplayBackendFactory + 'static> VirtioDevice for Gpu<F> {
     fn avail_features(&self) -> u64 {
         self.avail_features
     }
@@ -265,7 +267,7 @@ mod tests {
         let gpu = Gpu::new(
             GpuBackendConfig::default(),
             0,
-            Box::new(NoopDisplayBackend),
+            NoopDisplayBackend,
             #[cfg(target_os = "macos")]
             crossbeam_channel::unbounded().0,
         )

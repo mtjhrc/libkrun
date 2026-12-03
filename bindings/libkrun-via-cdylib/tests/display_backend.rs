@@ -1,13 +1,16 @@
 #![cfg(unix)]
 
+use ffier_rt::{FFIER_RESULT_SUCCESS, FfierMutBytes, FfierResult, IntoC};
 use libkrun_via_cdylib::{
-    self as krun, DisplayBackendError, DisplayBackendFactory, DisplayBackendImpl,
-    DisplayBackendInstance, DisplayInfoWriter, GpuCapset, GpuDevice, Rect, ResourceFormat,
+    self as krun, DisplayBackend, DisplayBackendError, DisplayBackendFactory, DisplayInfoWriter,
+    GpuCapset, GpuDevice, Rect, ResourceFormat,
 };
 use libloading::os::unix::{Library, RTLD_GLOBAL, RTLD_NOW};
+use std::ffi::c_void;
 use std::path::PathBuf;
-use std::sync::OnceLock;
+use std::ptr;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, OnceLock};
 
 static LIBRARY: OnceLock<Library> = OnceLock::new();
 
@@ -30,7 +33,7 @@ impl Backend {
     }
 }
 
-impl DisplayBackendImpl for Backend {
+impl DisplayBackend for Backend {
     fn display_info(
         &mut self,
         index: u32,
@@ -103,21 +106,20 @@ impl DisplayBackendImpl for Backend {
 struct Factory {
     width: u32,
     height: u32,
-    created: AtomicUsize,
-    dropped: AtomicUsize,
+    created: Arc<AtomicUsize>,
+    dropped: Arc<AtomicUsize>,
 }
 
 impl DisplayBackendFactory for Factory {
+    type Instance = Backend;
+
     fn display_count(&self) -> u32 {
         1
     }
 
-    fn create(&mut self) -> Result<DisplayBackendInstance, DisplayBackendError> {
+    fn create(&mut self) -> Result<Backend, DisplayBackendError> {
         self.created.fetch_add(1, Ordering::SeqCst);
-        Ok(DisplayBackendInstance::new(Backend::new(
-            self.width,
-            self.height,
-        )))
+        Ok(Backend::new(self.width, self.height))
     }
 }
 
@@ -127,10 +129,20 @@ impl Drop for Factory {
     }
 }
 
+type Error = *mut *mut c_void;
+type Repr<T> = krun::ffi::__FfierCRepr<T>;
+type ConfigureScanout =
+    unsafe extern "C" fn(*mut c_void, u32, u32, u32, u32, u32, u32, Error) -> FfierResult;
+type AllocFrame = unsafe extern "C" fn(*mut c_void, u32, *mut u32, Error) -> FfierResult;
+type FrameBuffer = unsafe extern "C" fn(*mut c_void, u32, *mut FfierMutBytes, Error) -> FfierResult;
+type PresentFrame =
+    unsafe extern "C" fn(*mut c_void, u32, u32, *const Repr<Rect>, Error) -> FfierResult;
+type DiscardFrame = unsafe extern "C" fn(*mut c_void, u32);
+
 #[test]
 #[ignore = "requires libkrun built with FFI=1 GPU=1; set KRUN_DISPLAY_TEST_LIBRARY to override its path"]
 fn generated_callbacks_cross_the_native_display_abi() {
-    LIBRARY.get_or_init(|| {
+    let library = LIBRARY.get_or_init(|| {
         let path = std::env::var_os("KRUN_DISPLAY_TEST_LIBRARY")
             .map(PathBuf::from)
             .unwrap_or_else(|| {
@@ -149,58 +161,94 @@ fn generated_callbacks_cross_the_native_display_abi() {
         krun::ffier::Symbol::KrunErrorNew,
         krun::ffier::Symbol::KrunErrorDestroy,
         krun::ffier::Symbol::KrunDisplayBackendFactoryDestroy,
+        krun::ffier::Symbol::KrunDisplayBackendDestroy,
         krun::ffier::Symbol::KrunGpuDeviceNew,
         krun::ffier::Symbol::KrunGpuDeviceSetDisplayBackend,
         krun::ffier::Symbol::KrunGpuDeviceDestroy,
-        krun::ffier::Symbol::KrunDisplayBackendInstanceConfigureScanout,
-        krun::ffier::Symbol::KrunDisplayBackendInstanceAllocFrame,
-        krun::ffier::Symbol::KrunDisplayBackendInstanceFrameBuffer,
-        krun::ffier::Symbol::KrunDisplayBackendInstancePresentFrame,
-        krun::ffier::Symbol::KrunDisplayBackendInstanceDiscardFrame,
-        krun::ffier::Symbol::KrunDisplayBackendInstanceDestroy,
     ])
     .unwrap();
 
     // `set_display_backend` hands the factory to the library across the C ABI,
-    // which is the path a real embedder takes.
+    // which is the path a real embedder takes. The library drops it once, with
+    // the device; nothing creates an instance before the VM starts.
+    let created = Arc::new(AtomicUsize::new(0));
+    let dropped = Arc::new(AtomicUsize::new(0));
     let mut gpu = GpuDevice::new(GpuCapset::empty()).unwrap();
     gpu.set_display_backend(Factory {
         width: 2,
         height: 2,
-        created: AtomicUsize::new(0),
-        dropped: AtomicUsize::new(0),
+        created: created.clone(),
+        dropped: dropped.clone(),
     });
-    let mut instance = DisplayBackendInstance::new(Backend::new(2, 2));
+    drop(gpu);
+    assert_eq!(created.load(Ordering::SeqCst), 0);
+    assert_eq!(dropped.load(Ordering::SeqCst), 1);
 
-    instance
-        .configure_scanout(0, 2, 2, 2, 2, ResourceFormat::BlueGreenRedPad)
-        .unwrap();
+    // The library drives the instance through its vtable; call the same
+    // dispatch functions the GPU device's worker reaches.
+    let configure =
+        unsafe { library.get::<ConfigureScanout>(b"krun_display_backend_configure_scanout\0") }
+            .unwrap();
+    let alloc =
+        unsafe { library.get::<AllocFrame>(b"krun_display_backend_alloc_frame\0") }.unwrap();
+    let buffer =
+        unsafe { library.get::<FrameBuffer>(b"krun_display_backend_frame_buffer\0") }.unwrap();
+    let present =
+        unsafe { library.get::<PresentFrame>(b"krun_display_backend_present_frame\0") }.unwrap();
+    let discard =
+        unsafe { library.get::<DiscardFrame>(b"krun_display_backend_discard_frame\0") }.unwrap();
 
-    let frame_id = instance.alloc_frame(0).unwrap();
+    let backend = Backend::new(2, 2).__into_callback_handle();
+    let handle = backend.as_raw();
+    let mut error = ptr::null_mut();
+    let format = ResourceFormat::BlueGreenRedPad as u32;
+    let status = unsafe { configure(handle, 0, 2, 2, 2, 2, format, &mut error) };
+    assert_eq!(status, FFIER_RESULT_SUCCESS);
+
+    let mut frame_id = 0;
+    assert_eq!(
+        unsafe { alloc(handle, 0, &mut frame_id, &mut error) },
+        FFIER_RESULT_SUCCESS
+    );
     assert_eq!(frame_id, 7);
-    instance.frame_buffer(frame_id).unwrap().fill(0x5a);
-    instance
-        .present_frame(
-            0,
-            frame_id,
-            Some(&Rect {
-                x: 0,
-                y: 0,
-                width: 2,
-                height: 2,
-            }),
-        )
-        .unwrap();
+    let mut pixels = FfierMutBytes {
+        data: ptr::null_mut(),
+        len: 0,
+    };
+    assert_eq!(
+        unsafe { buffer(handle, frame_id, &mut pixels, &mut error) },
+        FFIER_RESULT_SUCCESS
+    );
+    assert_eq!(pixels.len, 2 * 2 * 4);
+    unsafe { std::slice::from_raw_parts_mut(pixels.data, pixels.len) }.fill(0x5a);
+    let damage = Rect {
+        x: 0,
+        y: 0,
+        width: 2,
+        height: 2,
+    }
+    .into_c();
+    assert_eq!(
+        unsafe { present(handle, 0, frame_id, &damage, &mut error) },
+        FFIER_RESULT_SUCCESS
+    );
 
     // The release path: a frame that is never presented must be discardable.
-    let frame_id = instance.alloc_frame(0).unwrap();
-    instance.discard_frame(frame_id);
+    assert_eq!(
+        unsafe { alloc(handle, 0, &mut frame_id, &mut error) },
+        FFIER_RESULT_SUCCESS
+    );
+    unsafe { discard(handle, frame_id) };
 
     // A second allocation while one is outstanding is an error, not an abort.
-    let stale = instance.alloc_frame(0).unwrap();
+    assert_eq!(
+        unsafe { alloc(handle, 0, &mut frame_id, &mut error) },
+        FFIER_RESULT_SUCCESS
+    );
+    let status = unsafe { alloc(handle, 0, &mut frame_id, &mut error) };
+    assert_ne!(status, FFIER_RESULT_SUCCESS);
     assert!(matches!(
-        instance.alloc_frame(0),
-        Err(DisplayBackendError::OutOfBuffers)
+        unsafe { DisplayBackendError::from_ffi(status, error) },
+        DisplayBackendError::OutOfBuffers
     ));
-    instance.discard_frame(stale);
 }
