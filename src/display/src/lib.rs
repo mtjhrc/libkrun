@@ -13,8 +13,20 @@
 //!
 //! Several frames and several imported dmabufs may be alive at once; they are
 //! identified by the [`Frame`] and dmabuf ids the backend hands out.
+//!
+//! The backend also describes the displays: the factory says how many there
+//! are, and the device asks the instance for each one's properties with
+//! [`DisplayBackendImpl::display_info`].
 
 use thiserror::Error;
+
+mod info;
+
+pub use info::{DisplayInfo, DisplayInfoEdid, EdidParams, PhysicalSize};
+// Re-exports the definition-site helpers of `DisplayInfoWriter`, which ffier's
+// metadata names by this crate's root, so libkrun can register it.
+#[ffier::reexport]
+pub use info::DisplayInfoWriter;
 
 /// Errors a display backend reports to its consumer.
 #[derive(Error, Debug, ffier::FfiError)]
@@ -155,11 +167,24 @@ impl DmabufExport {
 /// zero-copy scanouts still has to reject the CPU path explicitly.
 #[ffier::export]
 pub trait DisplayBackendImpl: Send {
+    /// Describes display `index`, one of the
+    /// [`DisplayBackendFactory::display_count`] displays, through `info`.
+    ///
+    /// An error, or leaving the size unset, reports the display as
+    /// disconnected. `info` is valid only during this call; a C implementation
+    /// releases it with `krun_display_info_writer_destroy` before returning.
+    #[ffier(index = 0)]
+    fn display_info(
+        &mut self,
+        index: u32,
+        info: DisplayInfoWriter<'_>,
+    ) -> Result<(), DisplayBackendError>;
+
     /// Configures or reconfigures a scanout.
     ///
     /// `width` and `height` describe the scanout, `display_width` and
     /// `display_height` the display's preferred mode.
-    #[ffier(index = 0)]
+    #[ffier(index = 1)]
     fn configure_scanout(
         &mut self,
         scanout_id: u32,
@@ -171,24 +196,24 @@ pub trait DisplayBackendImpl: Send {
     ) -> Result<(), DisplayBackendError>;
 
     /// Disables a scanout and releases any state attached to it.
-    #[ffier(index = 1)]
+    #[ffier(index = 2)]
     fn disable_scanout(&mut self, scanout_id: u32) -> Result<(), DisplayBackendError>;
 
     /// Allocates a frame for `scanout_id`.
-    #[ffier(index = 2)]
+    #[ffier(index = 3)]
     fn alloc_frame(&mut self, scanout_id: u32) -> Result<Frame, DisplayBackendError>;
 
     /// Returns the writable buffer of `frame`.
     ///
     /// The returned buffer stays exclusively borrowed by the caller until the
     /// frame is presented or discarded.
-    #[ffier(index = 3)]
+    #[ffier(index = 4)]
     fn frame_buffer(&mut self, frame: Frame) -> Result<&mut [u8], DisplayBackendError>;
 
     /// Presents `frame` on `scanout_id` and releases it.
     ///
     /// The frame's buffer must not be written after this call.
-    #[ffier(index = 4)]
+    #[ffier(index = 5)]
     fn present_frame(
         &mut self,
         scanout_id: u32,
@@ -202,7 +227,7 @@ pub trait DisplayBackendImpl: Send {
     /// recycle the buffer instead of leaking it. Doing nothing is sound: an
     /// unreleased frame is reclaimed on the next allocation for that scanout or
     /// when the backend is dropped.
-    #[ffier(index = 5)]
+    #[ffier(index = 6)]
     fn discard_frame(&mut self, _frame: Frame) {}
 
     /// Imports a dmabuf and returns an id that stays valid until
@@ -211,21 +236,21 @@ pub trait DisplayBackendImpl: Send {
     /// Several imports may be alive at once. Ownership of the fds named by
     /// `dmabuf.n_planes` transfers only when the import succeeds; on error the
     /// caller keeps them and closes them itself.
-    #[ffier(index = 6)]
+    #[ffier(index = 7)]
     fn import_dmabuf(&mut self, dmabuf: &DmabufExport) -> Result<u32, DisplayBackendError> {
         let _ = dmabuf;
         Err(DisplayBackendError::MethodNotSupported)
     }
 
     /// Releases an imported dmabuf.
-    #[ffier(index = 7)]
+    #[ffier(index = 8)]
     fn unref_dmabuf(&mut self, dmabuf_id: u32) -> Result<(), DisplayBackendError> {
         let _ = dmabuf_id;
         Err(DisplayBackendError::MethodNotSupported)
     }
 
     /// Attaches an imported dmabuf to a scanout.
-    #[ffier(index = 8)]
+    #[ffier(index = 9)]
     fn configure_scanout_dmabuf(
         &mut self,
         scanout_id: u32,
@@ -245,7 +270,7 @@ pub trait DisplayBackendImpl: Send {
     }
 
     /// Presents the dmabuf currently attached to `scanout_id`.
-    #[ffier(index = 9)]
+    #[ffier(index = 10)]
     fn present_dmabuf(
         &mut self,
         scanout_id: u32,
@@ -265,6 +290,14 @@ pub trait DisplayBackendImpl: Send {
 impl DisplayBackendInstance {
     pub fn new(backend: impl DisplayBackendImpl + 'static) -> Self {
         Self(Box::new(backend))
+    }
+
+    pub fn display_info(
+        &mut self,
+        index: u32,
+        info: DisplayInfoWriter<'_>,
+    ) -> Result<(), DisplayBackendError> {
+        self.0.display_info(index, info)
     }
 
     pub fn configure_scanout(
@@ -353,6 +386,13 @@ pub struct DisplayBackendInstance(Box<dyn DisplayBackendImpl>);
 /// drive the instance, so a backend may hold thread-affine state.
 #[ffier::export]
 pub trait DisplayBackendFactory: Send {
+    /// The number of displays, at most 16.
+    ///
+    /// The device reads this once, before creating the instance, because the
+    /// guest sees the count as a fixed property of the GPU.
     #[ffier(index = 0)]
+    fn display_count(&self) -> u32;
+
+    #[ffier(index = 1)]
     fn create(&mut self) -> Result<DisplayBackendInstance, DisplayBackendError>;
 }

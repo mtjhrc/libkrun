@@ -142,14 +142,6 @@
         }
       }
     },
-    "DisplayBackend": {
-      "kind": {
-        "handle": {
-          "c_name": "KrunDisplayBackend"
-        }
-      },
-      "type_tag": 16777238
-    },
     "DisplayBackendError": {
       "kind": {
         "error": {
@@ -182,13 +174,19 @@
       },
       "type_tag": 16777251
     },
-    "DisplayInfoBuilder": {
+    "DisplayInfoWriter": {
       "kind": {
         "handle": {
-          "c_name": "KrunDisplayInfoBuilder"
+          "c_name": "KrunDisplayInfoWriter"
         }
       },
-      "type_tag": 16777235
+      "type_tag": 16777257,
+      "lifetime_params": [
+        {
+          "name": "a",
+          "variance": "invariant"
+        }
+      ]
     },
     "DmabufExport": {
       "kind": {
@@ -3010,149 +3008,6 @@
       }
     },
     {
-      "name": "DisplayInfoBuilder",
-      "destroy_ffi_name": "krun_display_info_builder_destroy",
-      "methods": [
-        {
-          "name": "new",
-          "receiver": "none",
-          "params": [
-            {
-              "name": "width",
-              "param_kind": "regular",
-              "type": "u32"
-            },
-            {
-              "name": "height",
-              "param_kind": "regular",
-              "type": "u32"
-            }
-          ],
-          "ret": {
-            "return_kind": "value",
-            "type": "DisplayInfoBuilder"
-          },
-          "ffi_name": "krun_display_info_builder_new"
-        },
-        {
-          "name": "edid",
-          "receiver": "value",
-          "params": [
-            {
-              "name": "edid",
-              "param_kind": "regular",
-              "type": "[u8]",
-              "ref_kind": "shared"
-            }
-          ],
-          "ret": {
-            "return_kind": "value",
-            "type": "Self"
-          },
-          "ffi_name": "krun_display_info_builder_edid"
-        },
-        {
-          "name": "dpi",
-          "receiver": "value",
-          "params": [
-            {
-              "name": "dpi",
-              "param_kind": "regular",
-              "type": "u32"
-            }
-          ],
-          "ret": {
-            "return_kind": "value",
-            "type": "Self"
-          },
-          "ffi_name": "krun_display_info_builder_dpi"
-        },
-        {
-          "name": "physical_size",
-          "receiver": "value",
-          "params": [
-            {
-              "name": "width_mm",
-              "param_kind": "regular",
-              "type": "u16"
-            },
-            {
-              "name": "height_mm",
-              "param_kind": "regular",
-              "type": "u16"
-            }
-          ],
-          "ret": {
-            "return_kind": "value",
-            "type": "Self"
-          },
-          "ffi_name": "krun_display_info_builder_physical_size"
-        },
-        {
-          "name": "refresh_rate",
-          "receiver": "value",
-          "params": [
-            {
-              "name": "rate",
-              "param_kind": "regular",
-              "type": "u32"
-            }
-          ],
-          "ret": {
-            "return_kind": "value",
-            "type": "Self"
-          },
-          "ffi_name": "krun_display_info_builder_refresh_rate"
-        },
-        {
-          "name": "edid_name",
-          "doc": [
-            " Set the PNP manufacturer ID and product name of the generated EDID.",
-            "",
-            " `manufacturer` must be exactly 3 ASCII uppercase letters and",
-            " `display_name` at most 13 bytes, matching the EDID descriptor limits."
-          ],
-          "receiver": "value",
-          "params": [
-            {
-              "name": "manufacturer",
-              "param_kind": "regular",
-              "type": "str",
-              "ref_kind": "shared"
-            },
-            {
-              "name": "display_name",
-              "param_kind": "regular",
-              "type": "str",
-              "ref_kind": "shared"
-            }
-          ],
-          "ret": {
-            "return_kind": "result",
-            "ok": {
-              "type": "Self"
-            },
-            "err_type": "DeviceError",
-            "c_convention": "out_param"
-          },
-          "ffi_name": "krun_display_info_builder_edid_name"
-        }
-      ],
-      "cfg": {
-        "kind": "any",
-        "value": [
-          {
-            "kind": "feature",
-            "value": "gpu"
-          },
-          {
-            "kind": "feature",
-            "value": "vhost-user"
-          }
-        ]
-      }
-    },
-    {
       "name": "VhostUserDevice",
       "destroy_ffi_name": "krun_vhost_user_device_destroy",
       "thread_safety": {
@@ -3228,14 +3083,18 @@
         {
           "name": "set_display_backend",
           "doc": [
-            " Set the display backend for this device (for vhost-user GPU devices)."
+            " Set the display backend for this device (for vhost-user GPU devices).",
+            " The backend reports the displays."
           ],
           "receiver": "mut",
           "params": [
             {
-              "name": "backend",
-              "param_kind": "regular",
-              "type": "DisplayBackend"
+              "name": "factory",
+              "param_kind": "impl_trait",
+              "trait_name": "DisplayBackendFactory",
+              "lifetime_bounds": [
+                "static"
+              ]
             }
           ],
           "ret": {
@@ -3254,82 +3113,6 @@
           {
             "kind": "target_os",
             "value": "linux"
-          }
-        ]
-      }
-    },
-    {
-      "name": "DisplayBackend",
-      "destroy_ffi_name": "krun_display_backend_destroy",
-      "methods": [
-        {
-          "name": "new",
-          "doc": [
-            " Takes ownership of `factory`.",
-            "",
-            " The device calls [`krun_display::DisplayBackendFactory::create`] on the",
-            " thread that will drive the backend."
-          ],
-          "receiver": "none",
-          "params": [
-            {
-              "name": "factory",
-              "param_kind": "impl_trait",
-              "trait_name": "DisplayBackendFactory",
-              "lifetime_bounds": [
-                "static"
-              ]
-            }
-          ],
-          "ret": {
-            "return_kind": "value",
-            "type": "DisplayBackend"
-          },
-          "ffi_name": "krun_display_backend_new"
-        },
-        {
-          "name": "new_noop",
-          "doc": [
-            " Create a display backend without a display, for headless GPU",
-            " acceleration.",
-            "",
-            " No scanouts can be configured: every scanout operation is rejected, so",
-            " the GPU is only usable for off-screen rendering."
-          ],
-          "receiver": "none",
-          "params": [],
-          "ret": {
-            "return_kind": "value",
-            "type": "DisplayBackend"
-          },
-          "ffi_name": "krun_display_backend_new_noop"
-        },
-        {
-          "name": "add_display",
-          "receiver": "mut",
-          "params": [
-            {
-              "name": "display",
-              "param_kind": "regular",
-              "type": "DisplayInfoBuilder"
-            }
-          ],
-          "ret": {
-            "return_kind": "void"
-          },
-          "ffi_name": "krun_display_backend_add_display"
-        }
-      ],
-      "cfg": {
-        "kind": "any",
-        "value": [
-          {
-            "kind": "feature",
-            "value": "gpu"
-          },
-          {
-            "kind": "feature",
-            "value": "vhost-user"
           }
         ]
       }
@@ -3373,14 +3156,20 @@
         {
           "name": "set_display_backend",
           "doc": [
-            " Replace the display backend and its scanouts."
+            " Replace the display backend. The backend reports the displays.",
+            "",
+            " The device calls [`DisplayBackendFactory::create`] on the thread that",
+            " will drive the backend."
           ],
           "receiver": "mut",
           "params": [
             {
-              "name": "backend",
-              "param_kind": "regular",
-              "type": "DisplayBackend"
+              "name": "factory",
+              "param_kind": "impl_trait",
+              "trait_name": "DisplayBackendFactory",
+              "lifetime_bounds": [
+                "static"
+              ]
             }
           ],
           "ret": {
@@ -3698,6 +3487,32 @@
           "ffi_name": "krun_display_backend_instance_new"
         },
         {
+          "name": "display_info",
+          "receiver": "mut",
+          "params": [
+            {
+              "name": "index",
+              "param_kind": "regular",
+              "type": "u32"
+            },
+            {
+              "name": "info",
+              "param_kind": "regular",
+              "type": "DisplayInfoWriter",
+              "type_args": [
+                "_"
+              ]
+            }
+          ],
+          "ret": {
+            "return_kind": "result",
+            "ok": null,
+            "err_type": "DisplayBackendError",
+            "c_convention": "out_param"
+          },
+          "ffi_name": "krun_display_backend_instance_display_info"
+        },
+        {
           "name": "configure_scanout",
           "receiver": "mut",
           "params": [
@@ -3947,6 +3762,135 @@
             "c_convention": "out_param"
           },
           "ffi_name": "krun_display_backend_instance_present_dmabuf"
+        }
+      ]
+    },
+    {
+      "name": "DisplayInfoWriter",
+      "destroy_ffi_name": "krun_display_info_writer_destroy",
+      "methods": [
+        {
+          "name": "size",
+          "doc": [
+            " Sets the display's preferred mode and marks it connected."
+          ],
+          "receiver": "mut",
+          "params": [
+            {
+              "name": "width",
+              "param_kind": "regular",
+              "type": "u32"
+            },
+            {
+              "name": "height",
+              "param_kind": "regular",
+              "type": "u32"
+            }
+          ],
+          "ret": {
+            "return_kind": "void"
+          },
+          "ffi_name": "krun_display_info_writer_size"
+        },
+        {
+          "name": "edid",
+          "doc": [
+            " Reports `edid` to the guest verbatim instead of a generated EDID."
+          ],
+          "receiver": "mut",
+          "params": [
+            {
+              "name": "edid",
+              "param_kind": "regular",
+              "type": "[u8]",
+              "ref_kind": "shared"
+            }
+          ],
+          "ret": {
+            "return_kind": "void"
+          },
+          "ffi_name": "krun_display_info_writer_edid"
+        },
+        {
+          "name": "dpi",
+          "receiver": "mut",
+          "params": [
+            {
+              "name": "dpi",
+              "param_kind": "regular",
+              "type": "u32"
+            }
+          ],
+          "ret": {
+            "return_kind": "void"
+          },
+          "ffi_name": "krun_display_info_writer_dpi"
+        },
+        {
+          "name": "physical_size",
+          "receiver": "mut",
+          "params": [
+            {
+              "name": "width_mm",
+              "param_kind": "regular",
+              "type": "u16"
+            },
+            {
+              "name": "height_mm",
+              "param_kind": "regular",
+              "type": "u16"
+            }
+          ],
+          "ret": {
+            "return_kind": "void"
+          },
+          "ffi_name": "krun_display_info_writer_physical_size"
+        },
+        {
+          "name": "refresh_rate",
+          "receiver": "mut",
+          "params": [
+            {
+              "name": "rate",
+              "param_kind": "regular",
+              "type": "u32"
+            }
+          ],
+          "ret": {
+            "return_kind": "void"
+          },
+          "ffi_name": "krun_display_info_writer_refresh_rate"
+        },
+        {
+          "name": "edid_name",
+          "doc": [
+            " Sets the PNP manufacturer ID and product name of the generated EDID.",
+            "",
+            " `manufacturer` must be exactly 3 ASCII uppercase letters and",
+            " `display_name` 1 to 13 bytes, matching the EDID descriptor limits."
+          ],
+          "receiver": "mut",
+          "params": [
+            {
+              "name": "manufacturer",
+              "param_kind": "regular",
+              "type": "str",
+              "ref_kind": "shared"
+            },
+            {
+              "name": "display_name",
+              "param_kind": "regular",
+              "type": "str",
+              "ref_kind": "shared"
+            }
+          ],
+          "ret": {
+            "return_kind": "result",
+            "ok": null,
+            "err_type": "DisplayBackendError",
+            "c_convention": "out_param"
+          },
+          "ffi_name": "krun_display_info_writer_edid_name"
         }
       ]
     }
@@ -5091,6 +5035,26 @@
       },
       "methods": [
         {
+          "name": "display_count",
+          "doc": [
+            " The number of displays, at most 16.",
+            "",
+            " The device reads this once, before creating the instance, because the",
+            " guest sees the count as a fixed property of the GPU."
+          ],
+          "receiver": "ref",
+          "params": [],
+          "ret": {
+            "return_kind": "value",
+            "type": "u32"
+          },
+          "ffi_name": "krun_display_backend_factory_display_count",
+          "trait_definition": {
+            "index": 0,
+            "has_default": false
+          }
+        },
+        {
           "name": "create",
           "receiver": "mut",
           "params": [],
@@ -5104,13 +5068,13 @@
           },
           "ffi_name": "krun_display_backend_factory_create",
           "trait_definition": {
-            "index": 0,
+            "index": 1,
             "has_default": false
           }
         }
       ],
-      "own_method_count": 1,
-      "num_slots": 1
+      "own_method_count": 2,
+      "num_slots": 2
     },
     {
       "name": "DisplayBackendImpl",
@@ -5124,6 +5088,44 @@
         "send": true
       },
       "methods": [
+        {
+          "name": "display_info",
+          "doc": [
+            " Describes display `index`, one of the",
+            " [`DisplayBackendFactory::display_count`] displays, through `info`.",
+            "",
+            " An error, or leaving the size unset, reports the display as",
+            " disconnected. `info` is valid only during this call; a C implementation",
+            " releases it with `krun_display_info_writer_destroy` before returning."
+          ],
+          "receiver": "mut",
+          "params": [
+            {
+              "name": "index",
+              "param_kind": "regular",
+              "type": "u32"
+            },
+            {
+              "name": "info",
+              "param_kind": "regular",
+              "type": "DisplayInfoWriter",
+              "type_args": [
+                "_"
+              ]
+            }
+          ],
+          "ret": {
+            "return_kind": "result",
+            "ok": null,
+            "err_type": "DisplayBackendError",
+            "c_convention": "out_param"
+          },
+          "ffi_name": "krun_display_backend_impl_display_info",
+          "trait_definition": {
+            "index": 0,
+            "has_default": false
+          }
+        },
         {
           "name": "configure_scanout",
           "doc": [
@@ -5173,7 +5175,7 @@
           },
           "ffi_name": "krun_display_backend_impl_configure_scanout",
           "trait_definition": {
-            "index": 0,
+            "index": 1,
             "has_default": false
           }
         },
@@ -5198,7 +5200,7 @@
           },
           "ffi_name": "krun_display_backend_impl_disable_scanout",
           "trait_definition": {
-            "index": 1,
+            "index": 2,
             "has_default": false
           }
         },
@@ -5225,7 +5227,7 @@
           },
           "ffi_name": "krun_display_backend_impl_alloc_frame",
           "trait_definition": {
-            "index": 2,
+            "index": 3,
             "has_default": false
           }
         },
@@ -5256,7 +5258,7 @@
           },
           "ffi_name": "krun_display_backend_impl_frame_buffer",
           "trait_definition": {
-            "index": 3,
+            "index": 4,
             "has_default": false
           }
         },
@@ -5295,7 +5297,7 @@
           },
           "ffi_name": "krun_display_backend_impl_present_frame",
           "trait_definition": {
-            "index": 4,
+            "index": 5,
             "has_default": false
           }
         },
@@ -5322,7 +5324,7 @@
           },
           "ffi_name": "krun_display_backend_impl_discard_frame",
           "trait_definition": {
-            "index": 5,
+            "index": 6,
             "has_default": true
           }
         },
@@ -5355,7 +5357,7 @@
           },
           "ffi_name": "krun_display_backend_impl_import_dmabuf",
           "trait_definition": {
-            "index": 6,
+            "index": 7,
             "has_default": true
           }
         },
@@ -5380,7 +5382,7 @@
           },
           "ffi_name": "krun_display_backend_impl_unref_dmabuf",
           "trait_definition": {
-            "index": 7,
+            "index": 8,
             "has_default": true
           }
         },
@@ -5427,7 +5429,7 @@
           },
           "ffi_name": "krun_display_backend_impl_configure_scanout_dmabuf",
           "trait_definition": {
-            "index": 8,
+            "index": 9,
             "has_default": true
           }
         },
@@ -5459,13 +5461,13 @@
           },
           "ffi_name": "krun_display_backend_impl_present_dmabuf",
           "trait_definition": {
-            "index": 9,
+            "index": 10,
             "has_default": true
           }
         }
       ],
-      "own_method_count": 10,
-      "num_slots": 10
+      "own_method_count": 11,
+      "num_slots": 11
     },
     {
       "name": "InputQueryConfig",
