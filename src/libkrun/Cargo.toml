@@ -22,7 +22,7 @@ virgl_resource_map2 = ["devices/virgl_resource_map2"]
 aws-nitro = ["devices/aws-nitro", "dep:aws-nitro", "aws-nitro/aws-nitro", "dep:nitro-enclaves"]
 vhost-user = ["devices/vhost-user", "dep:krun_display"]
 timesync = ["devices/timesync"]
-ffi = ["serde_json", "dep:ffier", "dep:ffier-builtins", "devices/ffi", "dep:krun_input", "dep:krun_display"]
+ffi = ["serde_json", "dep:ffier", "dep:ffier-builtins", "devices/ffi", "dep:krun_input", "dep:krun_display", "krun_display/ffi"]
 tsi-fault-injection = ["devices/tsi-fault-injection"]
 
 [dependencies]

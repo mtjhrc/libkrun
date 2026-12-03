@@ -8,19 +8,22 @@ use crate::display_worker::DisplayWorker;
 use crate::input_backend::{GtkInputConfig, GtkInputEventProvider};
 use anyhow::Context;
 pub use display_backend::DisplayEvent;
+use display_backend::DisplayResize;
 pub use display_backend::GtkDisplayBackend;
 pub use display_backend::{DisplaySettings, PhysicalSize};
 use krun::DisplayBackendFactory;
 use krun::{InputAbsInfo, InputEvent, InputEventsImpl, InputQueryConfig};
+use std::sync::Arc;
 use utils::pollable_channel::{PollableChannelReciever, PollableChannelSender, pollable_channel};
 
 pub struct DisplayBackendHandle {
     tx: PollableChannelSender<DisplayEvent>,
+    resize: Arc<DisplayResize>,
 }
 
 impl DisplayBackendHandle {
     pub fn get(&self, displays: &[DisplaySettings]) -> impl DisplayBackendFactory + 'static {
-        GtkDisplayBackend::new(self.tx.clone(), displays.into())
+        GtkDisplayBackend::new(self.tx.clone(), displays.into()).with_resize(self.resize.clone())
     }
 }
 
@@ -49,6 +52,7 @@ impl InputBackendHandle {
 pub struct DisplayBackendWorker {
     app_name: String,
     display_rx: PollableChannelReciever<DisplayEvent>,
+    resize: Arc<DisplayResize>,
     keyboard_tx: Option<PollableChannelSender<InputEvent>>,
     per_display_inputs: Vec<Vec<(PollableChannelSender<InputEvent>, DisplayInputOptions)>>,
 }
@@ -59,6 +63,7 @@ impl DisplayBackendWorker {
         DisplayWorker::run(
             self.app_name,
             self.display_rx,
+            self.resize,
             self.keyboard_tx,
             self.per_display_inputs,
         );
@@ -156,11 +161,16 @@ pub fn init(
 
     let (display_tx, display_rx) =
         pollable_channel().context("Failed to create display events channel")?;
-    let display_backend = DisplayBackendHandle { tx: display_tx };
+    let resize = Arc::new(DisplayResize::new().context("Failed to create display resize event")?);
+    let display_backend = DisplayBackendHandle {
+        tx: display_tx,
+        resize: resize.clone(),
+    };
 
     let worker = DisplayBackendWorker {
         app_name,
         display_rx,
+        resize,
         keyboard_tx,
         per_display_inputs: per_display_event_tx,
     };
