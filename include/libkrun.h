@@ -44,12 +44,11 @@ typedef void* KrunRtcDevice;
 typedef void* KrunVsockDevice;
 typedef void* KrunBlockDevice;
 typedef void* KrunNetDevice;
-typedef void* KrunDisplayInfoBuilder;
 typedef void* KrunVhostUserDevice;
-typedef void* KrunDisplayBackend;
 typedef void* KrunGpuDevice;
 typedef void* KrunInputDevice;
 typedef void* KrunDisplayBackendInstance;
+typedef void* KrunDisplayInfoWriter;
 typedef void* KrunAttachDevice; /* KrunRtcDevice | KrunFsDevice | KrunConsoleDevice | KrunBlockDevice | KrunNetDevice | KrunGpuDevice | KrunInputDevice | KrunVhostUserDevice | KrunBalloonDevice | KrunRngDevice | KrunVsockDevice */
 typedef void* KrunDeviceManager; /* KrunMmioDeviceManager | KrunPciDeviceManager */
 typedef void* KrunDisplayBackendFactory; /* KrunVtableDisplayBackendFactory */
@@ -62,7 +61,7 @@ typedef void* KrunPushStr; /* KrunVtablePushStr */
 #ifndef KRUN_PRIMITIVES_DEFINED
 #define KRUN_PRIMITIVES_DEFINED
 
-typedef void* KrunObject; /* KrunDeviceError | KrunPayloadError | KrunBuildError | KrunVmmControlError | KrunLogError | KrunDisplayBackendError | KrunInputBackendError | KrunMmioDeviceManager | KrunPciDeviceManager | KrunFsDevice | KrunConsoleDevice | KrunConsoleBuilder | KrunFsOverlay | KrunPayload | KrunNitroConfig | KrunVmmBuilder | KrunVmm | KrunVmmHandle | KrunBalloonDevice | KrunRngDevice | KrunRtcDevice | KrunVsockDevice | KrunBlockDevice | KrunNetDevice | KrunDisplayInfoBuilder | KrunVhostUserDevice | KrunDisplayBackend | KrunGpuDevice | KrunInputDevice | KrunDisplayBackendInstance */
+typedef void* KrunObject; /* KrunDeviceError | KrunPayloadError | KrunBuildError | KrunVmmControlError | KrunLogError | KrunDisplayBackendError | KrunInputBackendError | KrunMmioDeviceManager | KrunPciDeviceManager | KrunFsDevice | KrunConsoleDevice | KrunConsoleBuilder | KrunFsOverlay | KrunPayload | KrunNitroConfig | KrunVmmBuilder | KrunVmm | KrunVmmHandle | KrunBalloonDevice | KrunRngDevice | KrunRtcDevice | KrunVsockDevice | KrunBlockDevice | KrunNetDevice | KrunVhostUserDevice | KrunGpuDevice | KrunInputDevice | KrunDisplayBackendInstance | KrunDisplayInfoWriter */
 
 typedef uint64_t KrunResult;
 #define KRUN_RESULT_SUCCESS 0
@@ -1126,37 +1125,6 @@ typedef KrunNetDevice (*krun_net_device_new_tap_fn)(KrunStr id, KrunStr tap_name
 void krun_net_device_destroy(KrunNetDevice handle);
 typedef void (*krun_net_device_destroy_fn)(KrunNetDevice handle);
 
-/* ========================================================================
- * DisplayInfoBuilder
- * ======================================================================== */
-
-KrunDisplayInfoBuilder krun_display_info_builder_new(uint32_t width, uint32_t height);
-typedef KrunDisplayInfoBuilder (*krun_display_info_builder_new_fn)(uint32_t width, uint32_t height);
-
-void krun_display_info_builder_edid(KrunDisplayInfoBuilder* handle /* replaced on success, set to NULL on failure */, KrunBytes edid);
-typedef void (*krun_display_info_builder_edid_fn)(KrunDisplayInfoBuilder* handle /* replaced on success, set to NULL on failure */, KrunBytes edid);
-
-void krun_display_info_builder_dpi(KrunDisplayInfoBuilder* handle /* replaced on success, set to NULL on failure */, uint32_t dpi);
-typedef void (*krun_display_info_builder_dpi_fn)(KrunDisplayInfoBuilder* handle /* replaced on success, set to NULL on failure */, uint32_t dpi);
-
-void krun_display_info_builder_physical_size(KrunDisplayInfoBuilder* handle /* replaced on success, set to NULL on failure */, uint16_t width_mm, uint16_t height_mm);
-typedef void (*krun_display_info_builder_physical_size_fn)(KrunDisplayInfoBuilder* handle /* replaced on success, set to NULL on failure */, uint16_t width_mm, uint16_t height_mm);
-
-void krun_display_info_builder_refresh_rate(KrunDisplayInfoBuilder* handle /* replaced on success, set to NULL on failure */, uint32_t rate);
-typedef void (*krun_display_info_builder_refresh_rate_fn)(KrunDisplayInfoBuilder* handle /* replaced on success, set to NULL on failure */, uint32_t rate);
-
-/**
- * Set the PNP manufacturer ID and product name of the generated EDID.
- *
- * `manufacturer` must be exactly 3 ASCII uppercase letters and
- * `display_name` at most 13 bytes, matching the EDID descriptor limits.
- */
-KrunResult krun_display_info_builder_edid_name(KrunDisplayInfoBuilder* handle /* replaced on success, set to NULL on failure */, KrunStr manufacturer, KrunStr display_name, KrunError* err_out);
-typedef KrunResult (*krun_display_info_builder_edid_name_fn)(KrunDisplayInfoBuilder* handle /* replaced on success, set to NULL on failure */, KrunStr manufacturer, KrunStr display_name, KrunError* err_out);
-
-void krun_display_info_builder_destroy(KrunDisplayInfoBuilder handle);
-typedef void (*krun_display_info_builder_destroy_fn)(KrunDisplayInfoBuilder handle);
-
 #if (defined(__linux__) && !defined(__ANDROID__))
 /* ========================================================================
  * VhostUserDevice
@@ -1177,42 +1145,16 @@ typedef void (*krun_display_info_builder_destroy_fn)(KrunDisplayInfoBuilder hand
 KrunVhostUserDevice krun_vhost_user_device_new(uint32_t device_type, KrunStr socket_path, KrunStr name, uint16_t num_queues, const uint16_t* queue_sizes, size_t queue_sizes_len, KrunError* err_out);
 typedef KrunVhostUserDevice (*krun_vhost_user_device_new_fn)(uint32_t device_type, KrunStr socket_path, KrunStr name, uint16_t num_queues, const uint16_t* queue_sizes, size_t queue_sizes_len, KrunError* err_out);
 
-/** Set the display backend for this device (for vhost-user GPU devices). */
-void krun_vhost_user_device_set_display_backend(KrunVhostUserDevice handle, KrunDisplayBackend backend /* consumed, also on failure */);
-typedef void (*krun_vhost_user_device_set_display_backend_fn)(KrunVhostUserDevice handle, KrunDisplayBackend backend /* consumed, also on failure */);
+/**
+ * Set the display backend for this device (for vhost-user GPU devices).
+ * The backend reports the displays.
+ */
+void krun_vhost_user_device_set_display_backend(KrunVhostUserDevice handle, KrunDisplayBackendFactory factory /* owned callback; valid until release; Send; value bounds: 'static */);
+typedef void (*krun_vhost_user_device_set_display_backend_fn)(KrunVhostUserDevice handle, KrunDisplayBackendFactory factory /* owned callback; valid until release; Send; value bounds: 'static */);
 
 void krun_vhost_user_device_destroy(KrunVhostUserDevice handle);
 typedef void (*krun_vhost_user_device_destroy_fn)(KrunVhostUserDevice handle);
 #endif
-
-/* ========================================================================
- * DisplayBackend
- * ======================================================================== */
-
-/**
- * Takes ownership of `factory`.
- *
- * The device calls [`krun_display::DisplayBackendFactory::create`] on the
- * thread that will drive the backend.
- */
-KrunDisplayBackend krun_display_backend_new(KrunDisplayBackendFactory factory /* owned callback; valid until release; Send; value bounds: 'static */);
-typedef KrunDisplayBackend (*krun_display_backend_new_fn)(KrunDisplayBackendFactory factory /* owned callback; valid until release; Send; value bounds: 'static */);
-
-/**
- * Create a display backend without a display, for headless GPU
- * acceleration.
- *
- * No scanouts can be configured: every scanout operation is rejected, so
- * the GPU is only usable for off-screen rendering.
- */
-KrunDisplayBackend krun_display_backend_new_noop(void);
-typedef KrunDisplayBackend (*krun_display_backend_new_noop_fn)(void);
-
-void krun_display_backend_add_display(KrunDisplayBackend handle, KrunDisplayInfoBuilder display /* consumed, also on failure */);
-typedef void (*krun_display_backend_add_display_fn)(KrunDisplayBackend handle, KrunDisplayInfoBuilder display /* consumed, also on failure */);
-
-void krun_display_backend_destroy(KrunDisplayBackend handle);
-typedef void (*krun_display_backend_destroy_fn)(KrunDisplayBackend handle);
 
 /* ========================================================================
  * GpuDevice
@@ -1230,9 +1172,14 @@ typedef void (*krun_display_backend_destroy_fn)(KrunDisplayBackend handle);
 KrunGpuDevice krun_gpu_device_new(uint64_t capsets, KrunError* err_out);
 typedef KrunGpuDevice (*krun_gpu_device_new_fn)(uint64_t capsets, KrunError* err_out);
 
-/** Replace the display backend and its scanouts. */
-void krun_gpu_device_set_display_backend(KrunGpuDevice handle, KrunDisplayBackend backend /* consumed, also on failure */);
-typedef void (*krun_gpu_device_set_display_backend_fn)(KrunGpuDevice handle, KrunDisplayBackend backend /* consumed, also on failure */);
+/**
+ * Replace the display backend. The backend reports the displays.
+ *
+ * The device calls [`DisplayBackendFactory::create`] on the thread that
+ * will drive the backend.
+ */
+void krun_gpu_device_set_display_backend(KrunGpuDevice handle, KrunDisplayBackendFactory factory /* owned callback; valid until release; Send; value bounds: 'static */);
+typedef void (*krun_gpu_device_set_display_backend_fn)(KrunGpuDevice handle, KrunDisplayBackendFactory factory /* owned callback; valid until release; Send; value bounds: 'static */);
 
 /** Use EGL for the host renderer. Defaults to off. */
 void krun_gpu_device_use_egl(KrunGpuDevice* handle /* replaced on success, set to NULL on failure */, bool enable);
@@ -1314,6 +1261,9 @@ typedef void (*krun_input_device_destroy_fn)(KrunInputDevice handle);
 KrunDisplayBackendInstance krun_display_backend_instance_new(KrunDisplayBackendImpl backend /* owned callback; valid until release; Send; value bounds: 'static */);
 typedef KrunDisplayBackendInstance (*krun_display_backend_instance_new_fn)(KrunDisplayBackendImpl backend /* owned callback; valid until release; Send; value bounds: 'static */);
 
+KrunResult krun_display_backend_instance_display_info(KrunDisplayBackendInstance handle, uint32_t index, KrunDisplayInfoWriter info /* consumed, also on failure */, KrunError* err_out);
+typedef KrunResult (*krun_display_backend_instance_display_info_fn)(KrunDisplayBackendInstance handle, uint32_t index, KrunDisplayInfoWriter info /* consumed, also on failure */, KrunError* err_out);
+
 KrunResult krun_display_backend_instance_configure_scanout(KrunDisplayBackendInstance handle, uint32_t scanout_id, uint32_t display_width, uint32_t display_height, uint32_t width, uint32_t height, uint32_t format, KrunError* err_out);
 typedef KrunResult (*krun_display_backend_instance_configure_scanout_fn)(KrunDisplayBackendInstance handle, uint32_t scanout_id, uint32_t display_width, uint32_t display_height, uint32_t width, uint32_t height, uint32_t format, KrunError* err_out);
 
@@ -1348,6 +1298,39 @@ void krun_display_backend_instance_destroy(KrunDisplayBackendInstance handle);
 typedef void (*krun_display_backend_instance_destroy_fn)(KrunDisplayBackendInstance handle);
 
 /* ========================================================================
+ * DisplayInfoWriter
+ * ======================================================================== */
+
+/** Sets the display's preferred mode and marks it connected. */
+void krun_display_info_writer_size(KrunDisplayInfoWriter handle, uint32_t width, uint32_t height);
+typedef void (*krun_display_info_writer_size_fn)(KrunDisplayInfoWriter handle, uint32_t width, uint32_t height);
+
+/** Reports `edid` to the guest verbatim instead of a generated EDID. */
+void krun_display_info_writer_edid(KrunDisplayInfoWriter handle, KrunBytes edid);
+typedef void (*krun_display_info_writer_edid_fn)(KrunDisplayInfoWriter handle, KrunBytes edid);
+
+void krun_display_info_writer_dpi(KrunDisplayInfoWriter handle, uint32_t dpi);
+typedef void (*krun_display_info_writer_dpi_fn)(KrunDisplayInfoWriter handle, uint32_t dpi);
+
+void krun_display_info_writer_physical_size(KrunDisplayInfoWriter handle, uint16_t width_mm, uint16_t height_mm);
+typedef void (*krun_display_info_writer_physical_size_fn)(KrunDisplayInfoWriter handle, uint16_t width_mm, uint16_t height_mm);
+
+void krun_display_info_writer_refresh_rate(KrunDisplayInfoWriter handle, uint32_t rate);
+typedef void (*krun_display_info_writer_refresh_rate_fn)(KrunDisplayInfoWriter handle, uint32_t rate);
+
+/**
+ * Sets the PNP manufacturer ID and product name of the generated EDID.
+ *
+ * `manufacturer` must be exactly 3 ASCII uppercase letters and
+ * `display_name` 1 to 13 bytes, matching the EDID descriptor limits.
+ */
+KrunResult krun_display_info_writer_edid_name(KrunDisplayInfoWriter handle, KrunStr manufacturer, KrunStr display_name, KrunError* err_out);
+typedef KrunResult (*krun_display_info_writer_edid_name_fn)(KrunDisplayInfoWriter handle, KrunStr manufacturer, KrunStr display_name, KrunError* err_out);
+
+void krun_display_info_writer_destroy(KrunDisplayInfoWriter handle);
+typedef void (*krun_display_info_writer_destroy_fn)(KrunDisplayInfoWriter handle);
+
+/* ========================================================================
  * DeviceManager (dispatch)
  * ======================================================================== */
 
@@ -1370,6 +1353,7 @@ typedef struct {
     uint32_t _reserved2; /* must be zero */
     /* Releases transferred user_data exactly once; never called for borrowed parameters. */
     void (*drop)(void* self_data);
+    uint32_t (*display_count)(void* self_data);
     /* On success, return an owned handle and leave *err_out NULL.
      * On error, return NULL and store an owned KrunDisplayBackendError in *err_out. */
     KrunDisplayBackendInstance (*create)(void* self_data, KrunError* err_out);
@@ -1378,6 +1362,15 @@ typedef struct {
 /* ========================================================================
  * DisplayBackendFactory (dispatch)
  * ======================================================================== */
+
+/**
+ * The number of displays, at most 16.
+ *
+ * The device reads this once, before creating the instance, because the
+ * guest sees the count as a fixed property of the GPU.
+ */
+uint32_t krun_display_backend_factory_display_count(KrunDisplayBackendFactory handle);
+typedef uint32_t (*krun_display_backend_factory_display_count_fn)(KrunDisplayBackendFactory handle);
 
 KrunDisplayBackendInstance krun_display_backend_factory_create(KrunDisplayBackendFactory handle, KrunError* err_out);
 typedef KrunDisplayBackendInstance (*krun_display_backend_factory_create_fn)(KrunDisplayBackendFactory handle, KrunError* err_out);
@@ -1397,6 +1390,11 @@ typedef struct {
     uint32_t _reserved2; /* must be zero */
     /* Releases transferred user_data exactly once; never called for borrowed parameters. */
     void (*drop)(void* self_data);
+    /* On success, return 0 and leave *err_out NULL.
+     * On error, return one of the KrunDisplayBackendError result constants and either
+     * store an owned KrunDisplayBackendError for that result in *err_out or, for a
+     * payload-free error, leave *err_out NULL. */
+    KrunResult (*display_info)(void* self_data, uint32_t index, KrunDisplayInfoWriter info /* consumed, also on failure */, KrunError* err_out);
     /* On success, return 0 and leave *err_out NULL.
      * On error, return one of the KrunDisplayBackendError result constants and either
      * store an owned KrunDisplayBackendError for that result in *err_out or, for a
@@ -1448,6 +1446,17 @@ typedef struct {
 /* ========================================================================
  * DisplayBackendImpl (dispatch)
  * ======================================================================== */
+
+/**
+ * Describes display `index`, one of the
+ * [`DisplayBackendFactory::display_count`] displays, through `info`.
+ *
+ * An error, or leaving the size unset, reports the display as
+ * disconnected. `info` is valid only during this call; a C implementation
+ * releases it with `krun_display_info_writer_destroy` before returning.
+ */
+KrunResult krun_display_backend_impl_display_info(KrunDisplayBackendImpl handle, uint32_t index, KrunDisplayInfoWriter info /* consumed, also on failure */, KrunError* err_out);
+typedef KrunResult (*krun_display_backend_impl_display_info_fn)(KrunDisplayBackendImpl handle, uint32_t index, KrunDisplayInfoWriter info /* consumed, also on failure */, KrunError* err_out);
 
 /**
  * Configures or reconfigures a scanout.

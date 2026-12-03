@@ -2,9 +2,23 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use krun_display::{
-    DisplayBackendError, DisplayBackendFactory, DisplayBackendImpl, DisplayBackendInstance, Rect,
-    ResourceFormat,
+    DisplayBackendError, DisplayBackendFactory, DisplayBackendImpl, DisplayBackendInstance,
+    DisplayInfo, DisplayInfoWriter, Rect, ResourceFormat,
 };
+
+/// Asks the backend to describe each of its `count` displays.
+pub fn query_displays(backend: &mut DisplayBackendInstance, count: u32) -> Box<[DisplayInfo]> {
+    (0..count)
+        .map(|index| {
+            let mut info = DisplayInfo::default();
+            if let Err(e) = backend.display_info(index, DisplayInfoWriter::new(&mut info)) {
+                log::warn!("display backend cannot describe display {index}: {e}");
+                info = DisplayInfo::default();
+            }
+            info
+        })
+        .collect()
+}
 
 /// A backend that rejects every scanout operation.
 ///
@@ -13,6 +27,10 @@ use krun_display::{
 pub struct NoopDisplayBackend;
 
 impl DisplayBackendFactory for NoopDisplayBackend {
+    fn display_count(&self) -> u32 {
+        0
+    }
+
     fn create(&mut self) -> Result<DisplayBackendInstance, DisplayBackendError> {
         Ok(DisplayBackendInstance::new(NoopDisplay))
     }
@@ -21,6 +39,14 @@ impl DisplayBackendFactory for NoopDisplayBackend {
 struct NoopDisplay;
 
 impl DisplayBackendImpl for NoopDisplay {
+    fn display_info(
+        &mut self,
+        _index: u32,
+        _info: DisplayInfoWriter<'_>,
+    ) -> Result<(), DisplayBackendError> {
+        Err(DisplayBackendError::InvalidParam)
+    }
+
     fn configure_scanout(
         &mut self,
         _scanout_id: u32,
@@ -52,5 +78,18 @@ impl DisplayBackendImpl for NoopDisplay {
         _damage_area: Option<&Rect>,
     ) -> Result<(), DisplayBackendError> {
         Err(DisplayBackendError::InvalidScanoutId)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn noop_display_backend_has_no_displays() {
+        let mut factory = NoopDisplayBackend;
+        assert_eq!(factory.display_count(), 0);
+        let mut instance = factory.create().unwrap();
+        assert!(query_displays(&mut instance, 0).is_empty());
     }
 }

@@ -54,8 +54,6 @@ pub use device_builders::{
     ResolvedShmRegion, TsiFlags, VsockDevice,
 };
 pub use device_builders::{ConsoleBuilder, ConsoleDevice, TermSize};
-#[cfg(any(feature = "gpu", feature = "vhost-user"))]
-pub use device_builders::{DisplayBackend, DisplayInfoBuilder};
 #[cfg(feature = "gpu")]
 pub use device_builders::{GpuCapset, GpuDevice};
 #[cfg(all(feature = "gpu", target_os = "linux"))]
@@ -95,7 +93,7 @@ pub use krun_display::{
 #[cfg(any(feature = "gpu", feature = "vhost-user", feature = "ffi"))]
 pub use krun_display::{
     DisplayBackendError, DisplayBackendFactory, DisplayBackendImpl, DisplayBackendInstance,
-    DmabufExport, DmabufPlane, Rect, ResourceFormat,
+    DisplayInfoWriter, DmabufExport, DmabufPlane, Rect, ResourceFormat,
 };
 
 #[cfg(any(feature = "input", feature = "ffi"))]
@@ -107,7 +105,8 @@ pub use krun_input::{
 #[cfg(feature = "ffi")]
 ffier::library_definition!("krun", library_tag = 1,
     primitives_prefix = "krun",
-    // Tag 1 belonged to the former catch-all VmmError.
+    // Tag 1 belonged to the former catch-all VmmError. Tags 19 and 22 belonged
+    // to DisplayInfoBuilder and the DisplayBackend wrapper.
     crate::api::error::DeviceError = 36,
     crate::api::error::PayloadError = 37,
     crate::api::error::BuildError = 38,
@@ -155,12 +154,8 @@ ffier::library_definition!("krun", library_tag = 1,
     crate::api::device_builders::NetDevice = 18,
     #[cfg(feature = "net")]
     crate::api::device_builders::AttachDevice for crate::api::device_builders::NetDevice,
-    #[cfg(any(feature = "gpu", feature = "vhost-user"))]
-    crate::api::device_builders::DisplayInfoBuilder = 19,
     #[cfg(all(feature = "vhost-user", target_os = "linux"))]
     crate::api::device_builders::VhostUserDevice = 20,
-    #[cfg(any(feature = "gpu", feature = "vhost-user"))]
-    crate::api::device_builders::DisplayBackend = 22,
     #[cfg(feature = "gpu")]
     crate::api::device_builders::GpuDevice = 23,
     #[cfg(feature = "gpu")]
@@ -192,6 +187,7 @@ ffier::library_definition!("krun", library_tag = 1,
     value krun_display::DmabufExport,
     enum krun_display::ResourceFormat,
     krun_display::DisplayBackendInstance = 35,
+    krun_display::DisplayInfoWriter<'_> = 41,
     krun_input::InputBackendError = 29,
     Error for krun_input::InputBackendError,
     trait krun_input::InputQueryConfig = 30,

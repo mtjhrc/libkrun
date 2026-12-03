@@ -2,11 +2,12 @@ use crossbeam_channel::{Receiver, Sender, TrySendError, bounded};
 use gtk::{gdk::MemoryFormat, glib::Bytes};
 use krun::{
     DisplayBackendError, DisplayBackendFactory, DisplayBackendImpl, DisplayBackendInstance,
-    DmabufExport, Rect, ResourceFormat,
+    DisplayInfoWriter, DmabufExport, Rect, ResourceFormat,
 };
 use log::error;
 use std::collections::HashMap;
 use std::mem;
+use std::sync::Arc;
 use std::sync::mpsc::{SyncSender, sync_channel};
 use utils::pollable_channel::PollableChannelSender;
 
@@ -70,10 +71,26 @@ pub enum DisplayEvent {
     },
 }
 
+#[derive(Debug, Copy, Clone)]
+pub enum PhysicalSize {
+    Dpi(u32),
+    DimensionsMillimeters(u16, u16),
+}
+
+/// The properties of one display the backend reports to libkrun.
+#[derive(Debug, Copy, Clone)]
+pub struct DisplaySettings {
+    pub width: u32,
+    pub height: u32,
+    pub refresh_rate: Option<u32>,
+    pub physical_size: Option<PhysicalSize>,
+}
+
 // Implements libkrun traits (callbacks) to provide a display implementation, by forwarding the
 // events to the `DisplayWorker`
 pub struct GtkDisplayBackend {
     channel: PollableChannelSender<DisplayEvent>,
+    displays: Arc<[DisplaySettings]>,
     scanouts: [Option<Scanout>; MAX_DISPLAYS],
     /// Frames handed out by `alloc_frame` and not yet presented or discarded.
     frames: HashMap<u32, FrameState>,
@@ -87,9 +104,13 @@ struct FrameState {
 }
 
 impl GtkDisplayBackend {
-    pub fn new(channel: PollableChannelSender<DisplayEvent>) -> Self {
+    pub fn new(
+        channel: PollableChannelSender<DisplayEvent>,
+        displays: Arc<[DisplaySettings]>,
+    ) -> Self {
         Self {
             channel,
+            displays,
             scanouts: Default::default(),
             frames: HashMap::new(),
             next_frame_id: 1,
@@ -100,14 +121,42 @@ impl GtkDisplayBackend {
 }
 
 impl DisplayBackendFactory for GtkDisplayBackend {
+    fn display_count(&self) -> u32 {
+        self.displays.len() as u32
+    }
+
     fn create(&mut self) -> Result<DisplayBackendInstance, DisplayBackendError> {
         Ok(DisplayBackendInstance::new(GtkDisplayBackend::new(
             self.channel.clone(),
+            self.displays.clone(),
         )))
     }
 }
 
 impl DisplayBackendImpl for GtkDisplayBackend {
+    fn display_info(
+        &mut self,
+        index: u32,
+        mut info: DisplayInfoWriter<'_>,
+    ) -> Result<(), DisplayBackendError> {
+        let display = self
+            .displays
+            .get(index as usize)
+            .ok_or(DisplayBackendError::InvalidParam)?;
+        info.size(display.width, display.height);
+        if let Some(refresh_rate) = display.refresh_rate {
+            info.refresh_rate(refresh_rate);
+        }
+        match display.physical_size {
+            None => {}
+            Some(PhysicalSize::Dpi(dpi)) => info.dpi(dpi),
+            Some(PhysicalSize::DimensionsMillimeters(width_mm, height_mm)) => {
+                info.physical_size(width_mm, height_mm)
+            }
+        }
+        Ok(())
+    }
+
     fn configure_scanout(
         &mut self,
         scanout_id: u32,
