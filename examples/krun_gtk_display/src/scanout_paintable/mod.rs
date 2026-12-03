@@ -37,8 +37,9 @@ impl ScanoutPaintable {
     ) {
         assert_eq!(buffer.len(), width as usize * height as usize * 4);
         let imp = self.imp();
+        let size_changed = self.intrinsic_width() != width || self.intrinsic_height() != height;
 
-        if let Some(rect) = rect {
+        if let Some(rect) = rect.filter(|_| !size_changed) {
             let damage = RectangleInt::new(
                 rect.x as i32,
                 rect.y as i32,
@@ -76,13 +77,10 @@ impl ScanoutPaintable {
 
         let new_texture = builder.build();
         drop(region_ref);
-        let old_texture = imp.texture.replace(Some(new_texture));
+        imp.texture.replace(Some(new_texture));
 
         self.invalidate_contents();
-        if let Some(old_texture) = old_texture
-            && old_texture.width() != width
-            && old_texture.height() != height
-        {
+        if size_changed {
             self.invalidate_size();
         }
     }

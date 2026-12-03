@@ -174,6 +174,11 @@ mod test_virtio_input;
 #[cfg(all(unix, any(feature = "host", target_os = "linux")))]
 use test_virtio_input::TestVirtioInput;
 
+#[cfg(all(unix, any(feature = "host", target_os = "linux")))]
+mod test_gpu_display_resize;
+#[cfg(all(unix, any(feature = "host", target_os = "linux")))]
+use test_gpu_display_resize::TestGpuDisplayResize;
+
 #[cfg(all(
     any(unix, all(windows, feature = "static-linking")),
     any(feature = "host", target_os = "linux")
@@ -688,6 +693,8 @@ fn unix_test_cases() -> Vec<TestCase> {
         TestCase::new("net-vmnet-helper", Box::new(TestNet::new_vmnet_helper())),
         #[cfg(any(feature = "host", target_os = "linux"))]
         TestCase::new("virtio-input", Box::new(TestVirtioInput)),
+        #[cfg(any(feature = "host", target_os = "linux"))]
+        TestCase::new("gpu-display-resize", Box::new(TestGpuDisplayResize)),
         TestCase::new("root-disk-remount", Box::new(TestRootDiskRemount)),
         #[cfg(any(feature = "host", target_os = "linux"))]
         TestCase::new("virtiofs-misc", Box::new(TestVirtioFsMisc)),

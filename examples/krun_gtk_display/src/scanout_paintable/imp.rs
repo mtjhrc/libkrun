@@ -70,6 +70,8 @@ pub fn build_dmabuf_texture(
 
     if let Some(damage) = damage_area
         && let Some(old_tex) = old_texture
+        && old_tex.width() as u32 == dmabuf.width
+        && old_tex.height() as u32 == dmabuf.height
     {
         let rect = CairoRect::new(
             damage.x as i32,

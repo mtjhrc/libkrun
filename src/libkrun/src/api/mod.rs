@@ -78,6 +78,8 @@ pub use devices::virtio::port_io;
 // `$crate` resolves at this registration site rather than in the crate that
 // owns the helpers. See ffier task `cross-crate-default-methods.md`; drop this
 // block once that lands.
+#[cfg(all(feature = "ffi", unix))]
+pub use krun_display::__ffier_default_DisplayBackend_display_change_event;
 #[cfg(feature = "ffi")]
 pub use krun_display::{
     __ffier_default_DisplayBackend_configure_scanout_dmabuf,
@@ -93,6 +95,8 @@ pub use krun_display::{
     DisplayBackend, DisplayBackendError, DisplayBackendFactory, DisplayInfoWriter, DmabufExport,
     DmabufPlane, Rect, ResourceFormat,
 };
+#[cfg(all(unix, any(feature = "gpu", feature = "vhost-user", feature = "ffi")))]
+pub use utils::event::EventRx;
 
 #[cfg(any(feature = "input", feature = "ffi"))]
 pub use krun_input::{
@@ -186,6 +190,8 @@ ffier::library_definition!("krun", library_tag = 1,
     value krun_display::DmabufExport,
     enum krun_display::ResourceFormat,
     krun_display::DisplayInfoWriter<'_> = 41,
+    #[cfg(unix)]
+    utils::event::EventRx<'_> = 42,
     krun_input::InputBackendError = 29,
     Error for krun_input::InputBackendError,
     trait krun_input::InputQueryConfig = 30,

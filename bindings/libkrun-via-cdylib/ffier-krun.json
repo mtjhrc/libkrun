@@ -203,6 +203,20 @@
       "type_tag": 16777229,
       "bless": "error_trait"
     },
+    "EventRx": {
+      "kind": {
+        "handle": {
+          "c_name": "KrunEventRx"
+        }
+      },
+      "type_tag": 16777258,
+      "lifetime_params": [
+        {
+          "name": "a",
+          "variance": "covariant"
+        }
+      ]
+    },
     "FfierObject": {
       "kind": {
         "primitive": {
@@ -3573,6 +3587,61 @@
           "ffi_name": "krun_display_info_writer_edid_name"
         }
       ]
+    },
+    {
+      "name": "EventRx",
+      "destroy_ffi_name": "krun_event_rx_destroy",
+      "methods": [
+        {
+          "name": "from_fd",
+          "doc": [
+            " Wraps a descriptor that becomes readable when the event fires.",
+            "",
+            " The caller retains ownership and keeps the descriptor open while the",
+            " returned value is in use. A positive `read_size` gives the number of",
+            " bytes to request per read when draining (8 for an eventfd) and requires",
+            " the descriptor to remain nonblocking. With `read_size` set to 0, the",
+            " consumer only waits for readiness and the caller resets the descriptor.",
+            " `flags` is reserved and must be 0.",
+            "",
+            " # Panics",
+            "",
+            " Panics if `flags` is nonzero."
+          ],
+          "receiver": "none",
+          "params": [
+            {
+              "name": "fd",
+              "param_kind": "regular",
+              "type": "BorrowedFd",
+              "type_args": [
+                "a"
+              ]
+            },
+            {
+              "name": "read_size",
+              "param_kind": "regular",
+              "type": "usize"
+            },
+            {
+              "name": "flags",
+              "param_kind": "regular",
+              "type": "u64"
+            }
+          ],
+          "ret": {
+            "return_kind": "value",
+            "type": "EventRx",
+            "type_args": [
+              "a"
+            ]
+          },
+          "ffi_name": "krun_event_rx_from_fd"
+        }
+      ],
+      "cfg": {
+        "kind": "unix"
+      }
     }
   ],
   "value_structs": [
@@ -5140,10 +5209,49 @@
             "index": 10,
             "has_default": true
           }
+        },
+        {
+          "name": "display_change_event",
+          "doc": [
+            " An event that fires when the displays change, such as when a window",
+            " is resized. The device then asks for every display again with",
+            " [`DisplayBackend::display_info`] and tells the guest.",
+            "",
+            " The device asks once after creating the backend. The backend keeps the",
+            " descriptor open until it is dropped and updates its display state before",
+            " signaling. The device drains the event before querying the displays.",
+            " For a readiness-only event, the backend resets the descriptor itself.",
+            " A backend without changes returns",
+            " [`DisplayBackendError::MethodNotSupported`], the default.",
+            "",
+            " The built-in GPU device supports this; vhost-user GPU devices do not",
+            " ask for it yet."
+          ],
+          "receiver": "ref",
+          "params": [],
+          "ret": {
+            "return_kind": "result",
+            "ok": {
+              "type": "EventRx",
+              "type_args": [
+                "_"
+              ]
+            },
+            "err_type": "DisplayBackendError",
+            "c_convention": "handle_or_null"
+          },
+          "ffi_name": "krun_display_backend_display_change_event",
+          "trait_definition": {
+            "index": 11,
+            "has_default": true
+          },
+          "cfg": {
+            "kind": "unix"
+          }
         }
       ],
-      "own_method_count": 11,
-      "num_slots": 11
+      "own_method_count": 12,
+      "num_slots": 12
     },
     {
       "name": "InputQueryConfig",

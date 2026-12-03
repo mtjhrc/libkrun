@@ -187,6 +187,18 @@ native runner, and `KRUN_TEST_FFI=1` to use the generated client. The library mu
 also be built with the matching features. Linux guests need virtio-input and
 evdev support in their kernel.
 
+The GPU display resize test resizes a callback display backend's display twice
+and checks that the guest's virtio-gpu connector follows each change. Run it
+through the native Rust API and generated FFI client with:
+
+```bash
+make test FFI=0 GPU=1 TEST=gpu-display-resize
+make test GPU=1 FFI=1 TEST=gpu-display-resize
+```
+
+When invoking `run.sh` directly, set `KRUN_TEST_GPU=1` to enable the GPU in the
+native runner. Linux guests need the virtio-gpu DRM driver in their kernel.
+
 ## Running on macOS
 
 ### Prerequisites
