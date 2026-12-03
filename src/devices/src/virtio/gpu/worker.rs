@@ -29,7 +29,7 @@ use crate::virtio::{InterruptTransport, VirtioShmRegion};
 use krun_display::DisplayBackendFactory;
 use krun_display::Rect;
 
-pub struct Worker {
+pub struct Worker<F> {
     control_evt: EventFd,
     control_queue: Arc<Mutex<VirtQueue>>,
     mem: GuestMemoryMmap,
@@ -39,10 +39,10 @@ pub struct Worker {
     map_sender: Sender<WorkerMessage>,
     export_table: Option<ExportTable>,
     num_scanouts: u32,
-    display_backend: Box<dyn DisplayBackendFactory>,
+    display_backend: F,
 }
 
-impl Worker {
+impl<F: DisplayBackendFactory + 'static> Worker<F> {
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         control_q: DeviceQueue,
@@ -52,7 +52,7 @@ impl Worker {
         #[cfg(target_os = "macos")] map_sender: Sender<WorkerMessage>,
         export_table: Option<ExportTable>,
         num_scanouts: u32,
-        display_backend: Box<dyn DisplayBackendFactory>,
+        display_backend: F,
     ) -> Self {
         // Clone the eventfd so we have our own file description, then set it to blocking mode.
         let control_evt = control_q.event.try_clone().unwrap();
@@ -93,7 +93,7 @@ impl Worker {
             self.map_sender.clone(),
             self.export_table.take(),
             self.num_scanouts,
-            &mut *self.display_backend,
+            &mut self.display_backend,
         );
 
         loop {
@@ -111,7 +111,7 @@ impl Worker {
 
     fn process_gpu_command(
         &mut self,
-        virtio_gpu: &mut VirtioGpu,
+        virtio_gpu: &mut VirtioGpu<F::Instance>,
         mem: &GuestMemoryMmap,
         hdr: virtio_gpu_ctrl_hdr,
         cmd: GpuCommand,
@@ -350,7 +350,7 @@ impl Worker {
 
     fn process_queue(
         &mut self,
-        virtio_gpu: &mut VirtioGpu,
+        virtio_gpu: &mut VirtioGpu<F::Instance>,
         control_queue: &Arc<Mutex<VirtQueue>>,
     ) -> bool {
         let mut used_any = false;

@@ -29,7 +29,7 @@ use crate::vmm::builder::{attach_mmio_device, setup_terminal_raw_mode};
 use crate::vmm::device_manager::shm::ShmManager;
 #[cfg(any(feature = "gpu", feature = "vhost-user"))]
 use devices::display::MAX_DISPLAYS;
-#[cfg(feature = "gpu")]
+#[cfg(any(feature = "gpu", all(feature = "vhost-user", target_os = "linux")))]
 use devices::display::NoopDisplayBackend;
 use devices::legacy::IrqChip;
 #[cfg(all(feature = "gpu", target_os = "linux"))]
@@ -2008,7 +2008,7 @@ impl<'vmm> AttachDevice<'vmm> for NetDevice {
 /// The display backend factory's display count, checked against the GPU's
 /// scanout limit.
 #[cfg(any(feature = "gpu", feature = "vhost-user"))]
-fn display_count(factory: &dyn DisplayBackendFactory) -> Result<u32, DeviceError> {
+fn display_count(factory: &impl DisplayBackendFactory) -> Result<u32, DeviceError> {
     let count = factory.display_count();
     if count as usize > MAX_DISPLAYS {
         return Err(DeviceError::InvalidArgument(
@@ -2044,11 +2044,43 @@ export_bitflags! {
     }
 }
 
+/// Builds the GPU device for the display backend that was set and registers
+/// it. Built where the backend's concrete type is known, so the device holds
+/// the backend without boxing it.
+#[cfg(feature = "gpu")]
+type AttachGpu =
+    Box<dyn FnOnce(&mut AttachContext, GpuBackendConfig) -> Result<(), DeviceError> + Send>;
+
+#[cfg(feature = "gpu")]
+fn attach_gpu(factory: impl DisplayBackendFactory + 'static) -> AttachGpu {
+    Box::new(move |ctx, backend_config| {
+        let num_scanouts = display_count(&factory)?;
+        let gpu = devices::virtio::Gpu::new(
+            backend_config,
+            num_scanouts,
+            factory,
+            #[cfg(target_os = "macos")]
+            ctx.map_sender().expect("macOS requires map_sender for GPU"),
+        )
+        .map_err(|e| {
+            DeviceError::Internal(format!("cannot create the GPU device: {e:?}").into())
+        })?;
+
+        let inner = Arc::new(Mutex::new(gpu));
+
+        if let Some(region) = ctx.resolved_gpu_shm_region() {
+            inner.lock().unwrap().set_shm_region(region.into());
+        }
+
+        ctx.register(inner)
+    })
+}
+
 /// A virtio GPU device.
 #[cfg(feature = "gpu")]
 pub struct GpuDevice {
     backend_config: GpuBackendConfig,
-    display_backend: Box<dyn DisplayBackendFactory>,
+    attach: AttachGpu,
     shm_size: usize,
 }
 
@@ -2092,7 +2124,7 @@ impl GpuDevice {
 
         Ok(Self {
             backend_config: GpuBackendConfig::new(capsets.bits()),
-            display_backend: Box::new(NoopDisplayBackend),
+            attach: attach_gpu(NoopDisplayBackend),
             shm_size: Self::DEFAULT_SHM_SIZE,
         })
     }
@@ -2101,12 +2133,8 @@ impl GpuDevice {
     ///
     /// The device calls [`DisplayBackendFactory::create`] on the thread that
     /// will drive the backend.
-    pub fn set_display_backend(
-        &mut self,
-        #[cfg_attr(feature = "ffi", ffier(dispatch = vtable))] factory: impl DisplayBackendFactory
-        + 'static,
-    ) {
-        self.display_backend = Box::new(factory);
+    pub fn set_display_backend(&mut self, factory: impl DisplayBackendFactory + 'static) {
+        self.attach = attach_gpu(factory);
     }
 
     /// Use EGL for the host renderer. Defaults to off.
@@ -2210,26 +2238,7 @@ impl<'vmm> AttachDevice<'vmm> for GpuDevice {
 
     #[cfg_attr(feature = "ffi", ffier(skip))]
     fn attach(self: Box<Self>, ctx: &mut AttachContext) -> Result<(), DeviceError> {
-        let num_scanouts = display_count(&*self.display_backend)?;
-
-        let gpu = devices::virtio::Gpu::new(
-            self.backend_config,
-            num_scanouts,
-            self.display_backend,
-            #[cfg(target_os = "macos")]
-            ctx.map_sender().expect("macOS requires map_sender for GPU"),
-        )
-        .map_err(|e| {
-            DeviceError::Internal(format!("cannot create the GPU device: {e:?}").into())
-        })?;
-
-        let inner = Arc::new(Mutex::new(gpu));
-
-        if let Some(region) = ctx.resolved_gpu_shm_region() {
-            inner.lock().unwrap().set_shm_region(region.into());
-        }
-
-        ctx.register(inner)
+        (self.attach)(ctx, self.backend_config)
     }
 }
 
@@ -2242,12 +2251,45 @@ impl<'vmm> AttachDevice<'vmm> for GpuDevice {
 /// `create_guest_memory`'s `use_vhost_user` argument automatically.
 #[cfg(all(feature = "vhost-user", target_os = "linux"))]
 pub struct VhostUserDevice {
+    spec: VhostUserSpec,
+    attach: AttachVhostUser,
+}
+
+/// What a vhost-user device connects to.
+#[cfg(all(feature = "vhost-user", target_os = "linux"))]
+struct VhostUserSpec {
     device_type: u32,
     socket_path: String,
     name: String,
     num_queues: u16,
     queue_sizes: Vec<u16>,
-    display_backend: Option<Box<dyn DisplayBackendFactory>>,
+}
+
+/// Builds the vhost-user device for the display backend that was set, if any,
+/// and registers it. Built where the backend's concrete type is known.
+#[cfg(all(feature = "vhost-user", target_os = "linux"))]
+type AttachVhostUser =
+    Box<dyn FnOnce(&mut AttachContext, VhostUserSpec) -> Result<(), DeviceError> + Send>;
+
+#[cfg(all(feature = "vhost-user", target_os = "linux"))]
+fn attach_vhost_user<F: DisplayBackendFactory + 'static>(factory: Option<F>) -> AttachVhostUser {
+    Box::new(move |ctx, spec| {
+        if let Some(factory) = &factory {
+            display_count(factory)?;
+        }
+        let device = devices::virtio::VhostUserDevice::new(
+            &spec.socket_path,
+            spec.device_type,
+            spec.name,
+            spec.num_queues,
+            &spec.queue_sizes,
+            factory,
+        )
+        .map_err(os_error("set up the vhost-user device"))?;
+        let inner = Arc::new(Mutex::new(device));
+        ctx.subscribe_events(inner.clone())?;
+        ctx.register(inner)
+    })
 }
 
 #[cfg_attr(
@@ -2282,23 +2324,21 @@ impl VhostUserDevice {
             name.to_string()
         };
         Ok(Self {
-            device_type,
-            socket_path: socket_path.to_string(),
-            name,
-            num_queues,
-            queue_sizes: queue_sizes.to_vec(),
-            display_backend: None,
+            spec: VhostUserSpec {
+                device_type,
+                socket_path: socket_path.to_string(),
+                name,
+                num_queues,
+                queue_sizes: queue_sizes.to_vec(),
+            },
+            attach: attach_vhost_user::<NoopDisplayBackend>(None),
         })
     }
 
     /// Set the display backend for this device (for vhost-user GPU devices).
     /// The backend reports the displays.
-    pub fn set_display_backend(
-        &mut self,
-        #[cfg_attr(feature = "ffi", ffier(dispatch = vtable))] factory: impl DisplayBackendFactory
-        + 'static,
-    ) {
-        self.display_backend = Some(Box::new(factory));
+    pub fn set_display_backend(&mut self, factory: impl DisplayBackendFactory + 'static) {
+        self.attach = attach_vhost_user(Some(factory));
     }
 }
 
@@ -2321,21 +2361,7 @@ impl<'vmm> AttachDevice<'vmm> for VhostUserDevice {
 
     #[cfg_attr(feature = "ffi", ffier(skip))]
     fn attach(self: Box<Self>, ctx: &mut AttachContext) -> Result<(), DeviceError> {
-        if let Some(factory) = &self.display_backend {
-            display_count(&**factory)?;
-        }
-        let device = devices::virtio::VhostUserDevice::new(
-            &self.socket_path,
-            self.device_type,
-            self.name.clone(),
-            self.num_queues,
-            &self.queue_sizes,
-            self.display_backend,
-        )
-        .map_err(os_error("set up the vhost-user device"))?;
-        let inner = Arc::new(Mutex::new(device));
-        ctx.subscribe_events(inner.clone())?;
-        ctx.register(inner)
+        (self.attach)(ctx, self.spec)
     }
 }
 

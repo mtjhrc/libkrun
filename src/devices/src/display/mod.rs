@@ -12,6 +12,6 @@ pub mod display_backend;
 pub mod edid;
 pub mod types;
 
-pub use display_backend::{NoopDisplayBackend, query_displays};
+pub use display_backend::{NoopDisplay, NoopDisplayBackend, query_displays};
 pub use edid::EdidInfo;
 pub use types::{DisplayInfo, DisplayInfoEdid, EdidParams, MAX_DISPLAYS, PhysicalSize, edid_bytes};
