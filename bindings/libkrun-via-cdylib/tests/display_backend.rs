@@ -1,8 +1,8 @@
 #![cfg(unix)]
 
 use libkrun_via_cdylib::{
-    self as krun, DisplayBackend, DisplayBackendError, DisplayBackendFactory, DisplayBackendImpl,
-    DisplayBackendInstance, Frame, Rect, ResourceFormat,
+    self as krun, DisplayBackendError, DisplayBackendFactory, DisplayBackendImpl,
+    DisplayBackendInstance, DisplayInfoWriter, Frame, GpuCapset, GpuDevice, Rect, ResourceFormat,
 };
 use libloading::os::unix::{Library, RTLD_GLOBAL, RTLD_NOW};
 use std::path::PathBuf;
@@ -31,6 +31,16 @@ impl Backend {
 }
 
 impl DisplayBackendImpl for Backend {
+    fn display_info(
+        &mut self,
+        index: u32,
+        mut info: DisplayInfoWriter<'_>,
+    ) -> Result<(), DisplayBackendError> {
+        assert_eq!(index, 0);
+        info.size(2, 2);
+        Ok(())
+    }
+
     fn configure_scanout(
         &mut self,
         scanout_id: u32,
@@ -98,6 +108,10 @@ struct Factory {
 }
 
 impl DisplayBackendFactory for Factory {
+    fn display_count(&self) -> u32 {
+        1
+    }
+
     fn create(&mut self) -> Result<DisplayBackendInstance, DisplayBackendError> {
         self.created.fetch_add(1, Ordering::SeqCst);
         Ok(DisplayBackendInstance::new(Backend::new(
@@ -135,6 +149,9 @@ fn generated_callbacks_cross_the_native_display_abi() {
         krun::ffier::Symbol::KrunErrorNew,
         krun::ffier::Symbol::KrunErrorDestroy,
         krun::ffier::Symbol::KrunDisplayBackendFactoryDestroy,
+        krun::ffier::Symbol::KrunGpuDeviceNew,
+        krun::ffier::Symbol::KrunGpuDeviceSetDisplayBackend,
+        krun::ffier::Symbol::KrunGpuDeviceDestroy,
         krun::ffier::Symbol::KrunDisplayBackendInstanceConfigureScanout,
         krun::ffier::Symbol::KrunDisplayBackendInstanceAllocFrame,
         krun::ffier::Symbol::KrunDisplayBackendInstanceFrameBuffer,
@@ -144,9 +161,10 @@ fn generated_callbacks_cross_the_native_display_abi() {
     ])
     .unwrap();
 
-    // `DisplayBackend::new` hands the factory to the library across the C ABI,
+    // `set_display_backend` hands the factory to the library across the C ABI,
     // which is the path a real embedder takes.
-    let _backend = DisplayBackend::new(Factory {
+    let mut gpu = GpuDevice::new(GpuCapset::empty()).unwrap();
+    gpu.set_display_backend(Factory {
         width: 2,
         height: 2,
         created: AtomicUsize::new(0),

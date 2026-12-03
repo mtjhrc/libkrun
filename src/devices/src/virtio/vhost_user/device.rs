@@ -37,7 +37,7 @@ use vhost::{VhostBackend, VhostUserMemoryRegionInfo, VringConfigData};
 use vm_memory::{Address, ByteValued, GuestMemoryBackend, GuestMemoryMmap, GuestMemoryRegion};
 use vmm_sys_util::eventfd::EventFd as VhostEventFd;
 
-use crate::display::DisplayInfo;
+use crate::display::{DisplayInfo, edid_bytes, query_displays};
 use crate::virtio::{
     ActivateError, ActivateResult, DeviceQueue, DeviceState, InterruptTransport, QueueConfig,
     VirtioDevice, VirtioShmRegion,
@@ -252,8 +252,9 @@ pub struct VhostUserDevice {
     /// GPU socket for receiving GPU protocol messages (GPU devices only)
     gpu_socket: Option<UnixStream>,
 
-    /// User-configured display resolutions for GPU devices (indexed by scanout_id).
-    gpu_display_info: Vec<DisplayInfo>,
+    /// The displays the backend reported when the display instance was
+    /// created, indexed by scanout_id.
+    gpu_display_info: Box<[DisplayInfo]>,
 
     /// Shared memory region for devices that need it (e.g., media, GPU)
     shm_region: Option<VirtioShmRegion>,
@@ -309,7 +310,6 @@ impl VhostUserDevice {
         device_name: String,
         num_queues: u16,
         queue_sizes: &[u16],
-        gpu_displays: Vec<DisplayInfo>,
         display_backend: Option<Box<dyn DisplayBackendFactory>>,
     ) -> IoResult<Self> {
         debug!(
@@ -388,13 +388,6 @@ impl VhostUserDevice {
             })
             .collect();
 
-        let gpu_display_info = if device_type == VIRTIO_ID_GPU {
-            // Allow headless mode: no default display if None provided
-            gpu_displays
-        } else {
-            Vec::new()
-        };
-
         Ok(Self {
             frontend: Arc::new(Mutex::new(frontend)),
             device_type,
@@ -408,7 +401,7 @@ impl VhostUserDevice {
             activate_evt: EventFd::new(EFD_NONBLOCK)?,
             vring_call_event: None,
             gpu_socket: None,
-            gpu_display_info,
+            gpu_display_info: Box::new([]),
             shm_region: None,
             backend_req_handler: None,
             display_backend: if device_type == VIRTIO_ID_GPU {
@@ -953,6 +946,7 @@ impl VhostUserDevice {
         let mut display_info = VirtioGpuRespDisplayInfo::default();
         display_info.hdr.type_ = VIRTIO_GPU_RESP_OK_DISPLAY_INFO;
 
+        self.get_display_instance();
         for (idx, display) in self.gpu_display_info.iter().enumerate() {
             if idx >= display_info.pmodes.len() {
                 break;
@@ -964,7 +958,7 @@ impl VhostUserDevice {
                     width: display.width,
                     height: display.height,
                 },
-                enabled: 1,
+                enabled: display.is_connected().into(),
                 flags: 0,
             };
         }
@@ -979,7 +973,10 @@ impl VhostUserDevice {
             && let Some(backend) = self.display_backend.as_mut()
         {
             match backend.create() {
-                Ok(instance) => self.display_instance = Some(EpollThreadLocal(instance)),
+                Ok(mut instance) => {
+                    self.gpu_display_info = query_displays(&mut instance, backend.display_count());
+                    self.display_instance = Some(EpollThreadLocal(instance));
+                }
                 Err(e) => {
                     error!(
                         "{}: failed to create display instance: {e}",
@@ -992,7 +989,8 @@ impl VhostUserDevice {
         self.display_instance.as_deref_mut()
     }
 
-    fn is_valid_scanout_id(&self, scanout_id: u32) -> bool {
+    fn is_valid_scanout_id(&mut self, scanout_id: u32) -> bool {
+        self.get_display_instance();
         if scanout_id as usize >= self.gpu_display_info.len() {
             error!(
                 "{}: invalid scanout_id {} (max {})",
@@ -1156,9 +1154,10 @@ impl VhostUserDevice {
         let mut edid_resp = VirtioGpuRespGetEdid::default();
         edid_resp.hdr.type_ = VIRTIO_GPU_RESP_OK_EDID;
 
-        // Return empty EDID for scanouts beyond configured displays
+        // Return empty EDID for scanouts beyond the backend's displays
+        self.get_display_instance();
         if let Some(display_info) = self.gpu_display_info.get(scanout_id as usize) {
-            let edid_bytes = display_info.edid_bytes();
+            let edid_bytes = edid_bytes(display_info);
             edid_resp.size = edid_bytes.len() as u32;
             let copy_len = edid_bytes.len().min(edid_resp.edid.len());
             edid_resp.edid[..copy_len].copy_from_slice(&edid_bytes[..copy_len]);
