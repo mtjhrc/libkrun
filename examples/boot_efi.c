@@ -209,7 +209,7 @@ int main(int argc, char *const argv[])
     }
 
     // Load the EFI firmware as the payload.
-    CHECK(KrunPayload payload = krun_payload_load_firmware(KRUN_STR(cmdline.efi_fw), KRUN_STR(""), &krun_err));
+    KrunPayload payload = krun_payload_load_firmware(KRUN_STR(cmdline.efi_fw), KRUN_STR(""));
 
     {
         CHECK(KrunBlockDevice blk = krun_block_device_new(KRUN_STR("root"),

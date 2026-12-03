@@ -43,7 +43,7 @@ krun_mmio_device_manager_add(devices, vsock);
 
 On macOS, use only `TsiFlags::HIJACK_INET` (C:
 `KRUN_TSI_FLAGS_HIJACK_INET`). Requesting `HIJACK_UNIX` returns
-`VmmError::FeatureDisabled` from `VsockDevice::new` before VM startup because
+`DeviceError::Unsupported` from `VsockDevice::new` before VM startup because
 host UNIX proxying is unsupported. Guest UNIX sockets, including nscd/NSS
 lookups, retain their native guest behavior when UNIX hijacking is disabled.
 

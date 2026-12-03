@@ -21,7 +21,7 @@ use utils::eventfd::EventFd;
 use utils::pollable_channel::PollableChannelSender;
 
 use super::device_builders::DeviceManager;
-use super::error::VmmError;
+use super::error::{BuildError, VmmControlError};
 use super::payload::Payload;
 
 /// Builder for a VM.
@@ -56,18 +56,22 @@ impl<'vmm> VmmBuilder<'vmm> {
     }
 
     #[cfg_attr(feature = "ffi", ffier(returns_self))]
-    pub fn vcpus(mut self, count: u8) -> Result<Self, VmmError> {
+    pub fn vcpus(mut self, count: u8) -> Result<Self, BuildError> {
         if count == 0 {
-            return Err(VmmError::OutOfRange);
+            return Err(BuildError::InvalidConfig(
+                "the vCPU count must be at least 1".into(),
+            ));
         }
         self.vcpus = Some(count);
         Ok(self)
     }
 
     #[cfg_attr(feature = "ffi", ffier(returns_self))]
-    pub fn ram_mib(mut self, mib: u32) -> Result<Self, VmmError> {
+    pub fn ram_mib(mut self, mib: u32) -> Result<Self, BuildError> {
         if mib == 0 {
-            return Err(VmmError::OutOfRange);
+            return Err(BuildError::InvalidConfig(
+                "the RAM size must be at least 1 MiB".into(),
+            ));
         }
         self.ram_mib = Some(mib);
         Ok(self)
@@ -108,14 +112,14 @@ impl<'vmm> VmmBuilder<'vmm> {
         mut self,
         input_fd: Option<BorrowedFd<'vmm>>,
         output_fd: Option<BorrowedFd<'vmm>>,
-    ) -> Result<Self, VmmError> {
+    ) -> Self {
         let in_fd = input_fd.map_or(-1, |fd| fd.as_raw_fd());
         let out_fd = output_fd.map_or(-1, |fd| fd.as_raw_fd());
         self.serial_consoles.push(SerialConsoleConfig {
             input_fd: in_fd,
             output_fd: out_fd,
         });
-        Ok(self)
+        self
     }
 
     /// Add a legacy serial console device with the given Windows handles.
@@ -128,14 +132,14 @@ impl<'vmm> VmmBuilder<'vmm> {
         mut self,
         input_handle: Option<BorrowedHandle<'vmm>>,
         output_handle: Option<BorrowedHandle<'vmm>>,
-    ) -> Result<Self, VmmError> {
+    ) -> Self {
         self.serial_consoles.push(SerialConsoleConfig {
             input_handle: input_handle
                 .map_or(INVALID_HANDLE_VALUE, |handle| handle.as_raw_handle()),
             output_handle: output_handle
                 .map_or(INVALID_HANDLE_VALUE, |handle| handle.as_raw_handle()),
         });
-        Ok(self)
+        self
     }
 
     #[cfg_attr(feature = "ffi", ffier(returns_self))]
@@ -164,18 +168,22 @@ impl<'vmm> VmmBuilder<'vmm> {
     /// Enabling this preserves backend support for CPUID.80000007H:EDX[8];
     /// it does not add support when the host lacks it.
     #[cfg_attr(feature = "ffi", ffier(returns_self))]
-    pub fn invariant_tsc(mut self, enabled: bool) -> Result<Self, VmmError> {
+    pub fn invariant_tsc(mut self, enabled: bool) -> Result<Self, BuildError> {
         if enabled && !cfg!(target_arch = "x86_64") {
-            return Err(VmmError::InvalidParam);
+            return Err(BuildError::Unsupported(
+                "invariant TSC is only available on x86_64".into(),
+            ));
         }
         self.invariant_tsc = enabled;
         Ok(self)
     }
 
     #[cfg_attr(feature = "ffi", ffier(returns_self))]
-    pub fn split_irqchip(mut self, enabled: bool) -> Result<Self, VmmError> {
+    pub fn split_irqchip(mut self, enabled: bool) -> Result<Self, BuildError> {
         if enabled && !cfg!(target_arch = "x86_64") {
-            return Err(VmmError::InvalidParam);
+            return Err(BuildError::Unsupported(
+                "a split irqchip is only available on x86_64".into(),
+            ));
         }
         self.split_irqchip = enabled;
         Ok(self)
@@ -188,9 +196,11 @@ impl<'vmm> VmmBuilder<'vmm> {
     /// kernel is built without transparent huge page support. Only supported
     /// on Linux.
     #[cfg_attr(feature = "ffi", ffier(returns_self))]
-    pub fn transparent_huge_pages(mut self, enabled: bool) -> Result<Self, VmmError> {
+    pub fn transparent_huge_pages(mut self, enabled: bool) -> Result<Self, BuildError> {
         if enabled && !cfg!(target_os = "linux") {
-            return Err(VmmError::InvalidParam);
+            return Err(BuildError::Unsupported(
+                "transparent huge pages are only available on Linux".into(),
+            ));
         }
         self.transparent_huge_pages = enabled;
         Ok(self)
@@ -202,9 +212,11 @@ impl<'vmm> VmmBuilder<'vmm> {
     /// command line and SMP uses the MP table. When enabled, devices and the PCI
     /// host bridge are described in ACPI and the RSDP is published in boot parameters.
     #[cfg_attr(feature = "ffi", ffier(returns_self))]
-    pub fn acpi(mut self, enabled: bool) -> Result<Self, VmmError> {
+    pub fn acpi(mut self, enabled: bool) -> Result<Self, BuildError> {
         if enabled && !cfg!(target_arch = "x86_64") {
-            return Err(VmmError::InvalidParam);
+            return Err(BuildError::Unsupported(
+                "ACPI is only available on x86_64".into(),
+            ));
         }
         self.acpi = enabled;
         Ok(self)
@@ -227,7 +239,7 @@ impl<'vmm> VmmBuilder<'vmm> {
         self
     }
 
-    pub fn build(self) -> Result<Vmm<'vmm>, VmmError> {
+    pub fn build(self) -> Result<Vmm<'vmm>, BuildError> {
         build_vm(self).inspect_err(|e| log::error!("{e}"))
     }
 }
@@ -294,38 +306,39 @@ impl VmmHandle {
     /// Request a VM pause. Success means the request was queued.
     /// The VMM processes it asynchronously and logs any execution failures.
     ///
-    /// Returns [`VmmError::FeatureDisabled`] on Windows, for SEV and TDX guests,
-    /// and with a split irqchip.
-    pub fn pause(&self) -> Result<(), VmmError> {
+    /// Returns [`VmmControlError::Unsupported`] on Windows, for SEV and TDX
+    /// guests, and with a split irqchip.
+    pub fn pause(&self) -> Result<(), VmmControlError> {
         #[cfg(any(target_os = "macos", target_os = "linux"))]
         {
-            if !self.pause_supported {
-                return Err(VmmError::FeatureDisabled);
-            }
-            self.vm_ctl_tx
-                .send(VmCtl::Pause)
-                .map_err(|e| VmmError::Internal(format!("pause: {e}")))
+            self.check_pause_supported()?;
+            self.vm_ctl_tx.send(VmCtl::Pause).map_err(|e| {
+                VmmControlError::Internal(format!("cannot queue the pause request: {e}").into())
+            })
         }
         #[cfg(target_os = "windows")]
-        Err(VmmError::FeatureDisabled)
+        Err(VmmControlError::Unsupported(
+            "pausing a VM is not supported on Windows".into(),
+        ))
     }
 
     /// Request that a paused VM resume. Success means the request was queued.
     /// The VMM processes it asynchronously and logs any execution failures.
     ///
-    /// Returns [`VmmError::FeatureDisabled`] where [`VmmHandle::pause`] does.
-    pub fn resume(&self) -> Result<(), VmmError> {
+    /// Returns [`VmmControlError::Unsupported`] where [`VmmHandle::pause`]
+    /// does.
+    pub fn resume(&self) -> Result<(), VmmControlError> {
         #[cfg(any(target_os = "macos", target_os = "linux"))]
         {
-            if !self.pause_supported {
-                return Err(VmmError::FeatureDisabled);
-            }
-            self.vm_ctl_tx
-                .send(VmCtl::Resume)
-                .map_err(|e| VmmError::Internal(format!("resume: {e}")))
+            self.check_pause_supported()?;
+            self.vm_ctl_tx.send(VmCtl::Resume).map_err(|e| {
+                VmmControlError::Internal(format!("cannot queue the resume request: {e}").into())
+            })
         }
         #[cfg(target_os = "windows")]
-        Err(VmmError::FeatureDisabled)
+        Err(VmmControlError::Unsupported(
+            "resuming a VM is not supported on Windows".into(),
+        ))
     }
 
     /// Signal the guest to perform an orderly ACPI shutdown.
@@ -334,19 +347,38 @@ impl VmmHandle {
     /// before building the VMM. On aarch64 macOS it writes to the GPIO
     /// device's eventfd, which triggers a restart-key press in the guest. On
     /// other platforms, or when support was not enabled, it returns
-    /// [`VmmError::FeatureDisabled`].
-    pub fn shutdown(&self) -> Result<(), VmmError> {
+    /// [`VmmControlError::Unsupported`].
+    pub fn shutdown(&self) -> Result<(), VmmControlError> {
         #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
         {
             let Some(shutdown_efd) = &self.shutdown_efd else {
-                return Err(VmmError::FeatureDisabled);
+                return Err(VmmControlError::Unsupported(
+                    "shutdown support was not enabled with VmmBuilder::shutdown_support".into(),
+                ));
             };
-            shutdown_efd
-                .write(1)
-                .map_err(|e| VmmError::Internal(format!("shutdown: {e}")))
+            shutdown_efd.write(1).map_err(|e| {
+                VmmControlError::Internal(
+                    format!("cannot signal the guest to shut down: {e}").into(),
+                )
+            })
         }
         #[cfg(not(all(target_arch = "aarch64", target_os = "macos")))]
-        Err(VmmError::FeatureDisabled)
+        Err(VmmControlError::Unsupported(
+            "orderly shutdown is only supported on aarch64 macOS".into(),
+        ))
+    }
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+impl VmmHandle {
+    fn check_pause_supported(&self) -> Result<(), VmmControlError> {
+        if self.pause_supported {
+            Ok(())
+        } else {
+            Err(VmmControlError::Unsupported(
+                "pausing is not supported for SEV or TDX guests or with a split irqchip".into(),
+            ))
+        }
     }
 }
 
@@ -356,7 +388,7 @@ impl<'vmm> Vmm<'vmm> {
     ///
     /// Must be called before [`run`](Self::run) which consumes `self`.
     /// The handle can be moved to another thread for pause/resume.
-    pub fn handle(&self) -> Result<VmmHandle, VmmError> {
+    pub fn handle(&self) -> Result<VmmHandle, VmmControlError> {
         match &self.inner {
             VmmInner::Vmm {
                 #[cfg(any(target_os = "macos", target_os = "linux"))]
@@ -377,7 +409,9 @@ impl<'vmm> Vmm<'vmm> {
                     .map(|efd| efd.try_clone().expect("dup shutdown_efd")),
             }),
             #[cfg(feature = "aws-nitro")]
-            VmmInner::Nitro(_) => Err(VmmError::FeatureDisabled),
+            VmmInner::Nitro(_) => Err(VmmControlError::Unsupported(
+                "a Nitro enclave has no VMM handle".into(),
+            )),
         }
     }
 
@@ -430,24 +464,103 @@ pub fn check_nested_virt() -> bool {
     }
 }
 
-fn build_vm(builder_cfg: VmmBuilder<'_>) -> Result<Vmm<'_>, VmmError> {
+/// Sorts a failure to start the VM into the [`BuildError`] a caller can act
+/// on; the message keeps the details.
+fn start_error(e: crate::vmm::builder::StartMicrovmError) -> BuildError {
+    use crate::vmm::builder::StartMicrovmError::*;
+    let message: Box<str> = e.to_string().into();
+    match e {
+        AttachDevice(_)
+        | AttachBlockDevice(_)
+        | OpenBlockDevice(_)
+        | OpenConsoleFile(_)
+        | CreateRateLimiter(_)
+        | RegisterBalloonDevice(_)
+        | RegisterBlockDevice(_)
+        | RegisterConsoleDevice(_)
+        | RegisterFsDevice(_)
+        | RegisterGpuDevice(_)
+        | RegisterInputDevice(_)
+        | RegisterNetDevice(_)
+        | RegisterRngDevice(_)
+        | RegisterVhostUserDevice(_)
+        | RegisterVsockDevice(_) => BuildError::Device(message),
+        #[cfg(all(
+            target_arch = "x86_64",
+            any(target_os = "linux", target_os = "windows")
+        ))]
+        RegisterPciDevice(_) => BuildError::Device(message),
+        #[cfg(all(
+            target_arch = "x86_64",
+            any(target_os = "linux", target_os = "windows")
+        ))]
+        PciRequiresAcpi => BuildError::InvalidConfig(message),
+        #[cfg(all(
+            target_arch = "x86_64",
+            any(target_os = "linux", target_os = "windows")
+        ))]
+        PciSharedMemoryNotSupported => BuildError::Unsupported(message),
+        #[cfg(target_os = "windows")]
+        DuplicateSerialHandle(_) => BuildError::Device(message),
+        #[cfg(target_os = "linux")]
+        RegisterFsSigwinch(_) => BuildError::Device(message),
+        ElfOpenKernel(_)
+        | FirmwareInvalidAddress(_)
+        | FirmwareRead(_)
+        | ImageBz2Decoder(_)
+        | ImageBz2Invalid
+        | ImageBz2OpenKernel(_)
+        | ImageGzDecoder(_)
+        | ImageGzInvalid
+        | ImageGzOpenKernel(_)
+        | ImageZstdDecoder(_)
+        | ImageZstdInvalid
+        | ImageZstdOpenKernel(_)
+        | InitrdRead(_)
+        | InvalidKernelBundle(_)
+        | PeGzDecoder(_)
+        | PeGzInvalid
+        | PeGzOpenKernel(_)
+        | RawOpenKernel(_) => BuildError::Payload(message),
+        #[cfg(not(target_os = "windows"))]
+        ElfLoadKernel(_)
+        | ImageBz2LoadKernel(_)
+        | ImageGzLoadKernel(_)
+        | ImageZstdLoadKernel(_) => BuildError::Payload(message),
+        #[cfg(feature = "tdx")]
+        TdShimError(_) => BuildError::Payload(message),
+        InitrdLoad
+        | KernelCmdline(_)
+        | KernelDoesNotFit(..)
+        | LoadCommandline(_)
+        | MissingKernelConfig
+        | MissingMemSizeConfig
+        | NetDeviceNotConfigured
+        | ShmConfig(_)
+        | ShmCreate(_) => BuildError::InvalidConfig(message),
+        InvalidTee | KernelFormatUnsupported => BuildError::Unsupported(message),
+        _ => BuildError::Internal(message),
+    }
+}
+
+fn build_vm(builder_cfg: VmmBuilder<'_>) -> Result<Vmm<'_>, BuildError> {
     use super::payload::PayloadKind;
 
     let vcpus_count = builder_cfg
         .vcpus
-        .ok_or_else(|| VmmError::MissingConfig("vcpus not set".into()))?;
+        .ok_or_else(|| BuildError::InvalidConfig("the vCPU count is not set".into()))?;
     let ram_mib = builder_cfg
         .ram_mib
-        .ok_or_else(|| VmmError::MissingConfig("ram_mib not set".into()))?;
+        .ok_or_else(|| BuildError::InvalidConfig("the RAM size is not set".into()))?;
     let payload = builder_cfg
         .payload
-        .ok_or_else(|| VmmError::MissingConfig("payload not set".into()))?;
+        .ok_or_else(|| BuildError::InvalidConfig("no payload is set".into()))?;
 
     #[cfg(feature = "aws-nitro")]
     if let PayloadKind::Nitro(nitro_config) = payload.kind {
         let enclave = nitro_config
             .into_enclave(vcpus_count, ram_mib as usize)
-            .map_err(|e| VmmError::MissingConfig(e.to_string()))?;
+            .map_err(|e| BuildError::InvalidConfig(format!("Nitro enclave: {e}").into()))?;
         return Ok(Vmm {
             inner: VmmInner::Nitro(enclave),
             _lifetime: PhantomData,
@@ -459,12 +572,14 @@ fn build_vm(builder_cfg: VmmBuilder<'_>) -> Result<Vmm<'_>, VmmError> {
         .as_ref()
         .is_some_and(|manager| manager.uses_pci());
     if pci_enabled && !builder_cfg.acpi {
-        return Err(VmmError::InvalidParam);
+        return Err(BuildError::InvalidConfig(
+            "PCI devices require ACPI, enable it with VmmBuilder::acpi".into(),
+        ));
     }
 
     let device_manager = builder_cfg
         .device_manager
-        .ok_or_else(|| VmmError::MissingConfig("no device manager set".into()))?;
+        .ok_or_else(|| BuildError::InvalidConfig("no devices are set".into()))?;
 
     let mut vm_resources = VmResources::default();
     vm_resources
@@ -474,10 +589,7 @@ fn build_vm(builder_cfg: VmmBuilder<'_>) -> Result<Vmm<'_>, VmmError> {
             ht_enabled: Some(false),
             cpu_template: None,
         })
-        .map_err(|e| {
-            log::error!("vm config: {e:?}");
-            VmmError::InvalidParam
-        })?;
+        .map_err(|e| BuildError::InvalidConfig(e.to_string().into()))?;
 
     match payload.kind {
         PayloadKind::Kernel { bundle } => {
@@ -502,8 +614,7 @@ fn build_vm(builder_cfg: VmmBuilder<'_>) -> Result<Vmm<'_>, VmmError> {
             vm_resources.kernel_bundle = Some(bundle);
             if let Some(qboot_bundle) = qboot_bundle {
                 vm_resources.set_qboot_bundle(qboot_bundle).map_err(|e| {
-                    log::error!("qboot bundle: {e}");
-                    VmmError::InvalidParam
+                    BuildError::Internal(format!("libkrunfw qboot bundle: {e}").into())
                 })?;
             }
             #[cfg(feature = "tdx")]
@@ -517,8 +628,7 @@ fn build_vm(builder_cfg: VmmBuilder<'_>) -> Result<Vmm<'_>, VmmError> {
             }
             vm_resources.set_initrd_bundle(initrd_bundle);
             vm_resources.set_tee_config(tee_config_path).map_err(|e| {
-                log::error!("tee config: {e:?}");
-                VmmError::InvalidParam
+                BuildError::InvalidConfig(format!("TEE configuration: {e:?}").into())
             })?;
         }
         #[cfg(feature = "aws-nitro")]
@@ -548,14 +658,17 @@ fn build_vm(builder_cfg: VmmBuilder<'_>) -> Result<Vmm<'_>, VmmError> {
 
     vm_resources.serial_consoles = builder_cfg.serial_consoles;
 
-    let mut event_manager =
-        EventManager::new().map_err(|e| VmmError::Internal(format!("{e:?}")))?;
+    let mut event_manager = EventManager::new().map_err(|e| {
+        BuildError::Internal(format!("cannot create the event manager: {e:?}").into())
+    })?;
 
     let (sender, receiver) = unbounded();
 
     #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
     let shutdown_efd = if builder_cfg.shutdown_support {
-        Some(EventFd::new(utils::eventfd::EFD_NONBLOCK).map_err(|_| VmmError::ResourceAlloc)?)
+        Some(EventFd::new(utils::eventfd::EFD_NONBLOCK).map_err(|e| {
+            BuildError::Internal(format!("cannot create the shutdown eventfd: {e}").into())
+        })?)
     } else {
         None
     };
@@ -574,7 +687,7 @@ fn build_vm(builder_cfg: VmmBuilder<'_>) -> Result<Vmm<'_>, VmmError> {
         sender.clone(),
         device_manager,
     )
-    .map_err(|e| VmmError::BootError(format!("{e:?}")))?;
+    .map_err(start_error)?;
 
     let needs_worker = {
         #[cfg(any(feature = "amd-sev", feature = "tdx"))]
@@ -596,8 +709,9 @@ fn build_vm(builder_cfg: VmmBuilder<'_>) -> Result<Vmm<'_>, VmmError> {
     };
 
     if needs_worker {
-        crate::vmm::worker::start_worker_thread(inner.clone(), receiver.clone())
-            .map_err(|e| VmmError::Internal(format!("worker thread: {e}")))?;
+        crate::vmm::worker::start_worker_thread(inner.clone(), receiver.clone()).map_err(|e| {
+            BuildError::Internal(format!("cannot start the worker thread: {e}").into())
+        })?;
     } else {
         let _ = receiver;
     }
