@@ -2372,7 +2372,10 @@ pub struct InputDevice {
     events_backend: Box<dyn InputEventsImpl>,
 }
 
-#[cfg_attr(feature = "ffi", ffier::export(send, cfg = "feature = \"input\""))]
+#[cfg_attr(
+    feature = "ffi",
+    ffier::export(send, cfg = "all(feature = \"input\", unix)")
+)]
 #[cfg_attr(not(feature = "ffi"), cfg(feature = "input"))]
 impl InputDevice {
     /// Takes ownership of the configuration and event backends.
@@ -2401,7 +2404,7 @@ impl InputDevice {
     }
 }
 
-#[cfg_attr(feature = "ffi", ffier::export(cfg = "feature = \"input\""))]
+#[cfg_attr(feature = "ffi", ffier::export(cfg = "all(feature = \"input\", unix)"))]
 #[cfg_attr(not(feature = "ffi"), cfg(feature = "input"))]
 impl<'vmm> AttachDevice<'vmm> for InputDevice {
     #[cfg_attr(feature = "ffi", ffier(skip))]

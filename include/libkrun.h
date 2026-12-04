@@ -184,6 +184,7 @@ typedef struct {
     uint64_t modifier;
 } KrunDmabufExport;
 
+#if (defined(__unix__) || defined(__APPLE__))
 typedef struct {
     uint16_t type_;
     uint16_t code;
@@ -204,6 +205,7 @@ typedef struct {
     int32_t flat;
     int32_t res;
 } KrunInputAbsInfo;
+#endif
 
 /* ========================================================================
  * ResourceFormat
@@ -218,6 +220,7 @@ typedef struct {
 #define KRUN_RESOURCE_FORMAT_ALPHA_BLUE_GREEN_RED 121
 #define KRUN_RESOURCE_FORMAT_RED_GREEN_BLUE_PAD 134
 
+#if (defined(__unix__) || defined(__APPLE__))
 /* ========================================================================
  * InputEventType
  * ======================================================================== */
@@ -231,6 +234,7 @@ typedef struct {
 #define KRUN_INPUT_EVENT_TYPE_LED 17
 #define KRUN_INPUT_EVENT_TYPE_SND 18
 #define KRUN_INPUT_EVENT_TYPE_REP 20
+#endif
 
 /* ========================================================================
  * KernelFormat
@@ -1241,6 +1245,7 @@ typedef KrunResult (*krun_gpu_device_set_drm_render_node_fn)(KrunGpuDevice handl
 void krun_gpu_device_destroy(KrunGpuDevice handle);
 typedef void (*krun_gpu_device_destroy_fn)(KrunGpuDevice handle);
 
+#if (defined(__unix__) || defined(__APPLE__))
 /* ========================================================================
  * InputDevice
  * ======================================================================== */
@@ -1257,6 +1262,7 @@ typedef KrunInputDevice (*krun_input_device_new_from_fd_fn)(int input_fd, KrunEr
 
 void krun_input_device_destroy(KrunInputDevice handle);
 typedef void (*krun_input_device_destroy_fn)(KrunInputDevice handle);
+#endif
 
 /* ========================================================================
  * DisplayInfoWriter
@@ -1537,6 +1543,7 @@ typedef KrunEventRx (*krun_display_backend_display_change_event_fn)(KrunDisplayB
 void krun_display_backend_destroy(KrunDisplayBackend handle);
 typedef void (*krun_display_backend_destroy_fn)(KrunDisplayBackend handle);
 
+#if (defined(__unix__) || defined(__APPLE__))
 /* ========================================================================
  * KrunInputQueryConfigVtable
  * ======================================================================== */
@@ -1648,6 +1655,7 @@ typedef KrunResult (*krun_input_events_impl_next_event_fn)(KrunInputEventsImpl h
 
 void krun_input_events_impl_destroy(KrunInputEventsImpl handle);
 typedef void (*krun_input_events_impl_destroy_fn)(KrunInputEventsImpl handle);
+#endif
 
 /* ========================================================================
  * AttachDevice (dispatch)

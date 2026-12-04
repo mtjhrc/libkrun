@@ -1,6 +1,10 @@
-#![cfg(not(target_os = "windows"))]
+//! The input backend vocabulary. Input devices are not supported on Windows:
+//! there the crate only provides the exported metadata, so a library that
+//! registers the vocabulary still builds, and the C header leaves it out.
 
+#[cfg(unix)]
 use std::cmp::max;
+#[cfg(unix)]
 use std::os::fd::BorrowedFd;
 
 use thiserror::Error;
@@ -23,7 +27,7 @@ pub enum InputBackendError {
 }
 
 /// Input event types matching Linux input event types
-#[ffier::export]
+#[ffier::export(cfg = "unix")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u16)]
 pub enum InputEventType {
@@ -38,6 +42,7 @@ pub enum InputEventType {
     Rep = 0x14, // EV_REP
 }
 
+#[cfg(unix)]
 impl TryFrom<u16> for InputEventType {
     type Error = ();
 
@@ -57,13 +62,14 @@ impl TryFrom<u16> for InputEventType {
     }
 }
 
+#[cfg(unix)]
 impl From<InputEventType> for u16 {
     fn from(val: InputEventType) -> Self {
         val as u16
     }
 }
 
-#[ffier::export]
+#[ffier::export(cfg = "unix")]
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 #[repr(C)]
 pub struct InputEvent {
@@ -72,7 +78,7 @@ pub struct InputEvent {
     pub value: i32,
 }
 
-#[ffier::export]
+#[ffier::export(cfg = "unix")]
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 #[repr(C)]
 pub struct InputDeviceIds {
@@ -82,7 +88,7 @@ pub struct InputDeviceIds {
     pub version: u16,
 }
 
-#[ffier::export]
+#[ffier::export(cfg = "unix")]
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 #[repr(C)]
 pub struct InputAbsInfo {
@@ -93,7 +99,7 @@ pub struct InputAbsInfo {
     pub res: i32,
 }
 
-#[ffier::export]
+#[ffier::export(cfg = "unix")]
 pub trait InputQueryConfig: Send + Sync {
     #[ffier(index = 0)]
     fn query_device_name(&self, name_buf: &mut [u8]) -> Result<u8, InputBackendError>;
@@ -122,7 +128,7 @@ pub trait InputQueryConfig: Send + Sync {
     fn query_properties(&self, properties: &mut [u8]) -> Result<u8, InputBackendError>;
 }
 
-#[ffier::export]
+#[ffier::export(cfg = "unix")]
 pub trait InputEventsImpl: Send {
     /// The descriptor becomes readable when input events are available and must
     /// remain valid while the backend is owned by the device.
@@ -136,6 +142,7 @@ pub trait InputEventsImpl: Send {
 
 /// Writes the specific bits in bitmap, given the indices of the bits
 /// Return the "length" of the newly constructed bitmap
+#[cfg(unix)]
 pub fn write_bitmap(bitmap: &mut [u8], active_bits: &[u16]) -> u8 {
     let mut max_byte: u8 = 0;
     for idx in active_bits {

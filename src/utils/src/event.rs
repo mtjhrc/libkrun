@@ -23,6 +23,7 @@
 //! descriptors at all, and a paired signalling side may be added so that a
 //! producer can create both ends itself.
 
+#[cfg(unix)]
 use std::os::fd::{AsFd, BorrowedFd};
 
 /// A readiness notification that a device backend exposes to its consumer.
@@ -30,6 +31,7 @@ use std::os::fd::{AsFd, BorrowedFd};
 /// Constructed by the backend from a descriptor it owns; the consumer waits for
 /// it to become readable. See the module documentation for the disarming
 /// contract.
+#[cfg(unix)]
 #[derive(Debug, Clone, Copy)]
 pub struct EventRx<'a>(BorrowedFd<'a>);
 
@@ -53,6 +55,7 @@ impl<'a> EventRx<'a> {
     }
 }
 
+#[cfg(unix)]
 impl AsFd for EventRx<'_> {
     fn as_fd(&self) -> BorrowedFd<'_> {
         self.0

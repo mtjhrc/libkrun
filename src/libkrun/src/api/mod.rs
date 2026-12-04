@@ -99,9 +99,11 @@ pub use krun_display::{
 pub use utils::event::EventRx;
 
 #[cfg(any(feature = "input", feature = "ffi"))]
+pub use krun_input::InputBackendError;
+// Input devices are not supported on Windows.
+#[cfg(all(unix, any(feature = "input", feature = "ffi")))]
 pub use krun_input::{
-    InputAbsInfo, InputBackendError, InputDeviceIds, InputEvent, InputEventType, InputEventsImpl,
-    InputQueryConfig,
+    InputAbsInfo, InputDeviceIds, InputEvent, InputEventType, InputEventsImpl, InputQueryConfig,
 };
 
 #[cfg(feature = "ffi")]
@@ -195,11 +197,17 @@ ffier::library_definition!("krun", library_tag = 1,
     utils::event::EventRx<'_> = 42,
     krun_input::InputBackendError = 29,
     Error for krun_input::InputBackendError,
+    #[cfg(unix)]
     trait krun_input::InputQueryConfig = 30,
+    #[cfg(unix)]
     trait krun_input::InputEventsImpl = 31,
+    #[cfg(unix)]
     value krun_input::InputEvent,
+    #[cfg(unix)]
     value krun_input::InputDeviceIds,
+    #[cfg(unix)]
     value krun_input::InputAbsInfo,
+    #[cfg(unix)]
     enum krun_input::InputEventType,
     trait crate::api::device_builders::AttachDevice = 28,
     trait ffier_builtins::PushStr = 12,
