@@ -2262,12 +2262,8 @@ impl<'a> AttachDevice<'a> for GpuDevice {
 /// `create_guest_memory`'s `use_vhost_user` argument automatically.
 #[cfg(all(feature = "vhost-user", target_os = "linux"))]
 pub struct VhostUserDevice {
-    device_type: u32,
-    socket_path: String,
-    name: String,
-    num_queues: u16,
-    queue_sizes: Vec<u16>,
-    backend: Option<DisplayBackend>,
+    device: devices::virtio::VhostUserDevice,
+    shm_sizes: BTreeMap<u8, usize>,
 }
 
 #[cfg_attr(
@@ -2301,19 +2297,42 @@ impl VhostUserDevice {
         } else {
             name.to_string()
         };
-        Ok(Self {
+
+        let device = devices::virtio::VhostUserDevice::new(
+            socket_path,
             device_type,
-            socket_path: socket_path.to_string(),
             name,
             num_queues,
-            queue_sizes: queue_sizes.to_vec(),
-            backend: None,
-        })
+            queue_sizes,
+            Vec::new(),
+            None,
+        )
+        .map_err(|e| VmmError::Internal(format!("vhost-user: {e}")))?;
+
+        let shm_sizes = device
+            .query_shmem_sizes()
+            .map_err(|e| VmmError::Internal(format!("vhost-user: GET_SHMEM_CONFIG: {e}")))?;
+        Ok(Self { device, shm_sizes })
     }
 
     /// Set the display backend for this device (for vhost-user GPU devices).
     pub fn set_display_backend(&mut self, backend: DisplayBackend) {
-        self.backend = Some(backend);
+        self.device
+            .set_display_backend(backend.displays, backend.inner);
+    }
+
+    /// Override the size in bytes of a region advertised by the backend.
+    /// Unknown IDs and zero sizes are invalid.
+    pub fn set_shm_size(&mut self, shmid: u8, size: usize) -> Result<(), VmmError> {
+        if size == 0 {
+            return Err(VmmError::InvalidParam());
+        }
+        let region_size = self
+            .shm_sizes
+            .get_mut(&shmid)
+            .ok_or_else(VmmError::InvalidParam)?;
+        *region_size = size;
+        Ok(())
     }
 }
 
@@ -2330,26 +2349,20 @@ impl<'a> AttachDevice<'a> for VhostUserDevice {
     fn requirements(&self) -> DeviceRequirements {
         DeviceRequirements {
             process_shareable_memory: true,
+            shm_sizes: self.shm_sizes.clone(),
             ..Default::default()
         }
     }
 
     #[cfg_attr(feature = "ffi", ffier(skip))]
     fn attach(self: Box<Self>, ctx: &mut AttachContext) -> Result<(), VmmError> {
-        let (gpu_displays, display_backend) = match self.backend {
-            Some(b) => (b.displays, Some(b.inner)),
-            None => (Vec::new(), None),
-        };
-        let device = devices::virtio::VhostUserDevice::new(
-            &self.socket_path,
-            self.device_type,
-            self.name.clone(),
-            self.num_queues,
-            &self.queue_sizes,
-            gpu_displays,
-            display_backend,
-        )
-        .map_err(|e| VmmError::Internal(format!("vhost-user: {e}")))?;
+        let mut device = self.device;
+        for &id in self.shm_sizes.keys() {
+            let region = ctx.shm_mapping(id).ok_or_else(|| {
+                VmmError::Internal(format!("vhost-user: missing SHM region {id}"))
+            })?;
+            device.set_shm_mapping(id, Arc::clone(region));
+        }
         let inner = Arc::new(Mutex::new(device));
         ctx.subscribe_events(inner.clone())?;
         ctx.register(inner)

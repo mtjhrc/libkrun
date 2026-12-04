@@ -28,7 +28,7 @@ use vhost::vhost_user::gpu_message::{
     VirtioGpuRespDisplayInfo, VirtioGpuRespGetEdid,
 };
 use vhost::vhost_user::message::{
-    FrontendReq, VhostUserConfigFlags, VhostUserMMap, VhostUserMMapFlags,
+    FrontendReq, VhostUserConfigFlags, VhostUserMMap, VhostUserMMapFlags, VhostUserShMemConfig,
 };
 use vhost::vhost_user::{
     Frontend, FrontendReqHandler, VhostUserFrontend, VhostUserFrontendReqHandlerMut,
@@ -213,6 +213,28 @@ impl VhostUserFrontendReqHandlerMut for BackendReqInner {
         );
         Ok(0)
     }
+}
+
+fn shmem_sizes(config: &VhostUserShMemConfig) -> IoResult<BTreeMap<u8, usize>> {
+    let mut sizes = BTreeMap::new();
+    for (id, &size) in (0..=u8::MAX).zip(&config.memory_sizes) {
+        if size != 0 {
+            let size =
+                usize::try_from(size).map_err(|e| io::Error::new(ErrorKind::InvalidData, e))?;
+            sizes.insert(id, size);
+        }
+    }
+    if sizes.len() != config.nregions as usize {
+        return Err(io::Error::new(
+            ErrorKind::InvalidData,
+            format!(
+                "backend reported {} SHM regions but supplied {} nonzero sizes",
+                config.nregions,
+                sizes.len()
+            ),
+        ));
+    }
+    Ok(sizes)
 }
 
 /// Generic vhost-user device wrapper.
@@ -423,6 +445,33 @@ impl VhostUserDevice {
 
     pub fn set_shm_mapping(&mut self, id: u8, mapping: Arc<GuestRegionMmap>) {
         self.shm_regions.insert(id, mapping.into());
+    }
+
+    pub fn set_display_backend(
+        &mut self,
+        displays: Vec<DisplayInfo>,
+        backend: DisplayBackend<'static>,
+    ) {
+        if self.device_type == VIRTIO_ID_GPU {
+            self.gpu_display_info = displays;
+            self.display_backend = Some(backend);
+        }
+    }
+
+    pub fn query_shmem_sizes(&self) -> IoResult<BTreeMap<u8, usize>> {
+        if !self
+            .negotiated_protocol_features
+            .contains(VhostUserProtocolFeatures::SHMEM)
+        {
+            return Ok(BTreeMap::new());
+        }
+        let config = self
+            .frontend
+            .lock()
+            .unwrap()
+            .get_shmem_config()
+            .map_err(io::Error::other)?;
+        shmem_sizes(&config)
     }
 
     /// Activate the vhost-user device by setting up memory and vrings.
@@ -1519,6 +1568,30 @@ mod tests {
     use std::os::unix::fs::FileExt;
     use utils::tempfile::TempFile;
     use vm_memory::{Bytes, GuestAddress, MemoryRegionAddress};
+
+    #[test]
+    fn shmem_config_counts_nonzero_sizes_without_renumbering_ids() {
+        let mut config = VhostUserShMemConfig::new(2, &[0, 4096]);
+        config.memory_sizes[255] = 8192;
+        assert_eq!(
+            shmem_sizes(&config).unwrap(),
+            BTreeMap::from([(1, 4096), (255, 8192)])
+        );
+        for count in [0, 1, 3, 257] {
+            config.nregions = count;
+            assert_eq!(
+                shmem_sizes(&config).unwrap_err().kind(),
+                ErrorKind::InvalidData
+            );
+        }
+        assert!(
+            shmem_sizes(&VhostUserShMemConfig::default())
+                .unwrap()
+                .is_empty()
+        );
+        let full = VhostUserShMemConfig::new(256, &[4096; 256]);
+        assert_eq!(shmem_sizes(&full).unwrap().len(), 256);
+    }
 
     #[test]
     fn map_and_unmap_are_scoped_to_id_and_exact_range() {
