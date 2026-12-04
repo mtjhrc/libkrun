@@ -6,14 +6,20 @@
 //! A backend can let the device drain a notification before re-reading the
 //! backend state.
 
+#[cfg(unix)]
 use std::io;
+#[cfg(unix)]
 use std::os::fd::{AsFd, BorrowedFd};
 
+#[cfg(unix)]
 use nix::errno::Errno;
+#[cfg(unix)]
 use nix::fcntl::{FcntlArg, OFlag, fcntl};
+#[cfg(unix)]
 use nix::unistd::read;
 
 /// A readiness notification that a device backend exposes to its consumer.
+#[cfg(unix)]
 #[derive(Debug, Clone, Copy)]
 pub struct EventRx<'a> {
     fd: BorrowedFd<'a>,
@@ -82,6 +88,7 @@ impl<'a> EventRx<'a> {
     }
 }
 
+#[cfg(unix)]
 impl AsFd for EventRx<'_> {
     fn as_fd(&self) -> BorrowedFd<'_> {
         self.fd

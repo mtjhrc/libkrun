@@ -7,7 +7,9 @@ pub use vmm_sys_util::{errno, tempdir, tempfile, terminal};
 pub use vmm_sys_util::{eventfd, ioctl};
 
 pub mod byte_order;
-#[cfg(unix)]
+// Compiled for the C bridge on every platform, so that its exported metadata
+// exists wherever libkrun registers `EventRx`; the type itself is unix-only.
+#[cfg(any(unix, feature = "ffi"))]
 pub mod event;
 #[cfg(target_os = "linux")]
 pub mod linux;
@@ -42,3 +44,10 @@ pub mod worker_message;
 #[cfg(all(feature = "ffi", unix))]
 #[ffier::reexport]
 pub use event::EventRx;
+// The type does not exist elsewhere, but its metadata does, so re-export what
+// `#[ffier::reexport]` would without the type.
+#[cfg(all(feature = "ffi", not(unix)))]
+#[doc(hidden)]
+pub use event::__ffier_meta_EventRx;
+#[cfg(all(feature = "ffi", not(unix)))]
+event::__ffier_meta_EventRx!(@reexport_helpers (event::));
