@@ -3455,8 +3455,16 @@
         }
       ],
       "cfg": {
-        "kind": "feature",
-        "value": "input"
+        "kind": "all",
+        "value": [
+          {
+            "kind": "feature",
+            "value": "input"
+          },
+          {
+            "kind": "unix"
+          }
+        ]
       }
     },
     {
@@ -3746,7 +3754,10 @@
           "name": "value",
           "type": "i32"
         }
-      ]
+      ],
+      "cfg": {
+        "kind": "unix"
+      }
     },
     {
       "name": "InputDeviceIds",
@@ -3768,7 +3779,10 @@
           "name": "version",
           "type": "u16"
         }
-      ]
+      ],
+      "cfg": {
+        "kind": "unix"
+      }
     },
     {
       "name": "InputAbsInfo",
@@ -3794,7 +3808,10 @@
           "name": "res",
           "type": "i32"
         }
-      ]
+      ],
+      "cfg": {
+        "kind": "unix"
+      }
     }
   ],
   "errors": [
@@ -4266,7 +4283,10 @@
           "c_name": "KRUN_INPUT_EVENT_TYPE_REP",
           "value": 20
         }
-      ]
+      ],
+      "cfg": {
+        "kind": "unix"
+      }
     },
     {
       "name": "KernelFormat",
@@ -5424,7 +5444,10 @@
         }
       ],
       "own_method_count": 6,
-      "num_slots": 6
+      "num_slots": 6,
+      "cfg": {
+        "kind": "unix"
+      }
     },
     {
       "name": "InputEventsImpl",
@@ -5487,7 +5510,10 @@
         }
       ],
       "own_method_count": 2,
-      "num_slots": 2
+      "num_slots": 2,
+      "cfg": {
+        "kind": "unix"
+      }
     },
     {
       "name": "AttachDevice",
@@ -5812,8 +5838,16 @@
       ],
       "methods": [],
       "cfg": {
-        "kind": "feature",
-        "value": "input"
+        "kind": "all",
+        "value": [
+          {
+            "kind": "feature",
+            "value": "input"
+          },
+          {
+            "kind": "unix"
+          }
+        ]
       }
     },
     {

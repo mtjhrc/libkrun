@@ -49,7 +49,7 @@ use devices::virtio::gpu::GpuError;
 use devices::virtio::{PortDescription, VirtioDevice, VirtioShmRegion, VmmExitObserver, port_io};
 #[cfg(any(feature = "gpu", feature = "vhost-user"))]
 use krun_display::DisplayBackendFactory;
-#[cfg(feature = "input")]
+#[cfg(all(unix, feature = "input"))]
 use krun_input::{InputEventsImpl, InputQueryConfig};
 use polly::event_manager::{EventManager, Subscriber};
 use vm_memory::GuestMemoryMmap;
@@ -2366,14 +2366,17 @@ impl<'vmm> AttachDevice<'vmm> for VhostUserDevice {
 }
 
 /// A virtio input device forwarding host input events to the guest.
-#[cfg(feature = "input")]
+#[cfg(all(unix, feature = "input"))]
 pub struct InputDevice {
     config_backend: Box<dyn InputQueryConfig>,
     events_backend: Box<dyn InputEventsImpl>,
 }
 
-#[cfg_attr(feature = "ffi", ffier::export(send, cfg = "feature = \"input\""))]
-#[cfg_attr(not(feature = "ffi"), cfg(feature = "input"))]
+#[cfg_attr(
+    feature = "ffi",
+    ffier::export(send, cfg = "all(feature = \"input\", unix)")
+)]
+#[cfg_attr(not(feature = "ffi"), cfg(all(unix, feature = "input")))]
 impl InputDevice {
     /// Takes ownership of the configuration and event backends.
     pub fn new(
@@ -2401,8 +2404,8 @@ impl InputDevice {
     }
 }
 
-#[cfg_attr(feature = "ffi", ffier::export(cfg = "feature = \"input\""))]
-#[cfg_attr(not(feature = "ffi"), cfg(feature = "input"))]
+#[cfg_attr(feature = "ffi", ffier::export(cfg = "all(feature = \"input\", unix)"))]
+#[cfg_attr(not(feature = "ffi"), cfg(all(unix, feature = "input")))]
 impl<'vmm> AttachDevice<'vmm> for InputDevice {
     #[cfg_attr(feature = "ffi", ffier(skip))]
     fn attach(self: Box<Self>, ctx: &mut AttachContext) -> Result<(), DeviceError> {
