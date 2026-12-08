@@ -27,6 +27,13 @@ impl ScanoutPaintable {
             .build()
     }
 
+    /// Renders one frame.
+    ///
+    /// Returns false and does nothing when the buffer does not match
+    /// `width`x`height`, which happens when a frame arrives while the display is
+    /// being reconfigured. Dropping that frame is better than panicking the GTK
+    /// thread, which would take the window down with it.
+    #[must_use]
     pub fn update(
         &self,
         buffer: Bytes,
@@ -34,8 +41,15 @@ impl ScanoutPaintable {
         height: i32,
         format: MemoryFormat,
         rect: Option<Rect>,
-    ) {
-        assert_eq!(buffer.len(), width as usize * height as usize * 4);
+    ) -> bool {
+        let expected = width as usize * height as usize * BYTES_PER_PIXEL;
+        if buffer.len() != expected {
+            log::warn!(
+                "dropping a {}-byte frame for a {width}x{height} scanout",
+                buffer.len()
+            );
+            return false;
+        }
         let imp = self.imp();
         let size_changed = self.intrinsic_width() != width || self.intrinsic_height() != height;
 
@@ -83,6 +97,7 @@ impl ScanoutPaintable {
         if size_changed {
             self.invalidate_size();
         }
+        true
     }
 
     #[cfg(target_os = "linux")]
