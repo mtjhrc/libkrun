@@ -1,5 +1,5 @@
 #[cfg(target_os = "linux")]
-use crate::display_worker::SharedDmabuf;
+use crate::dmabuf::SharedDmabuf;
 #[cfg(target_os = "linux")]
 use gtk::gdk::DmabufTextureBuilder;
 use gtk::{
@@ -86,7 +86,7 @@ pub fn build_dmabuf_texture(
             .set_update_region(Some(&region));
     }
 
-    for (i, plane) in crate::display_worker::planes(&dmabuf).enumerate() {
+    for (i, plane) in crate::dmabuf::planes(&dmabuf).enumerate() {
         let stride = plane.stride;
         let offset = plane.offset;
         let fd = plane.fd;
@@ -116,7 +116,7 @@ pub fn build_dmabuf_texture(
             log::error!(
                 "Failed to build dmabuf texture: {e} (n_planes={}, fds={:?}, fourcc=0x{:08x}, modifier=0x{:016x})",
                 dmabuf.n_planes,
-                crate::display_worker::planes(&dmabuf)
+                crate::dmabuf::planes(&dmabuf)
                     .map(|p| p.fd)
                     .collect::<Vec<_>>(),
                 dmabuf.fourcc,

@@ -1,7 +1,7 @@
 mod imp;
 
 #[cfg(target_os = "linux")]
-use crate::display_worker::SharedDmabuf;
+use crate::dmabuf::SharedDmabuf;
 use gtk::{
     cairo::{RectangleInt, Region},
     gdk::{self, MemoryFormat, MemoryTextureBuilder},

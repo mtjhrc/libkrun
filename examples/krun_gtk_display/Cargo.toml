@@ -1,16 +1,14 @@
 [package]
 name = "gtk_display"
-description = "Reference implementation of a display backend for libkrun"
+description = "Reference GTK4 window for a libkrun microVM display backend"
 version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-utils = { path = "../../src/utils", package = "krun-utils" } # Our version of rust vmm-sys-util
+vm_backend = { path = "../krun_vm_backend" }
+utils = { path = "../../src/utils", package = "krun-utils" }
 gtk = { version = "0.10", package = "gtk4", features = ["v4_16"] }
-krun_display = { path = "../../src/display", package = "krun-display" }
-krun_input = { path = "../../src/input", package = "krun-input" }
-krun = { package = "libkrun-via-cdylib", path = "../../bindings/libkrun-via-cdylib", features = ["input"] }
+krun = { package = "libkrun-via-cdylib", path = "../../bindings/libkrun-via-cdylib", features = ["gpu", "input"] }
 anyhow = "1.0.98"
 log = "0.4.27"
 libc = "0.2.174"
-crossbeam-channel = "0.5.15"
