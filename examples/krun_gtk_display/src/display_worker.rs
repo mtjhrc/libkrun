@@ -39,6 +39,12 @@ struct ScanoutWindow {
     height: i32,
     format: MemoryFormat,
     scanout_paintable: ScanoutPaintable,
+    /// A scanout the guest disabled but may re-enable.
+    ///
+    /// The window is hidden rather than destroyed: the guest disables and
+    /// re-creates a scanout on every resize, and destroying the window each time
+    /// makes it flash in and out of existence.
+    enabled: bool,
     #[cfg(target_os = "linux")]
     current_dmabuf_id: Option<u32>,
     #[cfg(target_os = "linux")]
@@ -147,6 +153,7 @@ impl ScanoutWindow {
             height,
             format,
             scanout_paintable,
+            enabled: true,
             #[cfg(target_os = "linux")]
             current_dmabuf_id: None,
             #[cfg(target_os = "linux")]
@@ -160,9 +167,31 @@ impl ScanoutWindow {
         self.format = format;
     }
 
-    pub fn update(&self, buffer: Bytes, rect: Option<Rect>) {
+    /// Shows or hides the window without destroying it.
+    fn set_enabled(&mut self, enabled: bool) {
+        if self.enabled == enabled {
+            return;
+        }
+        self.enabled = enabled;
+        debug!(
+            "Scanout window {:?}",
+            if enabled { "re-enabled" } else { "hidden" }
+        );
+        self.window.set_visible(enabled);
+    }
+
+    /// Renders a frame, sizing the paintable from the frame itself.
+    ///
+    /// The cached geometry can lag a reconfigure, so the frame's own dimensions
+    /// are authoritative: using the cached ones either drops the frame or draws
+    /// it at the wrong scale.
+    fn update_frame(&mut self, frame: &vm_backend::Frame) -> bool {
+        self.width = frame.width as i32;
+        self.height = frame.height as i32;
+        self.format = memory_format(frame.format);
+        let buffer = Bytes::from_owned(frame.pixels.to_vec());
         self.scanout_paintable
-            .update(buffer, self.width, self.height, self.format, rect);
+            .update(buffer, self.width, self.height, self.format, frame.damage)
     }
 
     #[cfg(target_os = "linux")]
@@ -563,6 +592,7 @@ impl DisplayWorker {
                             "Update params of scanout {scanout_id}: width={width} height={height} format={format:?}"
                         );
                         scanout.reconfigure(width as i32, height as i32, memory_format(format));
+                        scanout.set_enabled(true);
                     } else {
                         debug!(
                             "Enable scanout {scanout_id} width={width} height={height} format={format:?}"
@@ -577,13 +607,15 @@ impl DisplayWorker {
                 }
                 FrameEvent::DisableScanout { scanout_id } => {
                     debug!("Disable scanout {scanout_id}");
-                    scanouts[scanout_id as usize] = None;
+                    // Keep the window so re-enabling the scanout reuses it.
+                    if let Some(scanout) = &mut scanouts[scanout_id as usize] {
+                        scanout.set_enabled(false);
+                    }
                 }
                 FrameEvent::UpdateScanout(frame) => {
                     if let Some(scanout) = &mut scanouts[frame.scanout_id as usize] {
                         trace!("Update scanout {}", frame.scanout_id);
-                        let buffer = Bytes::from_owned(frame.pixels.to_vec());
-                        scanout.update(buffer, frame.damage);
+                        scanout.update_frame(&frame);
                     } else {
                         warn!(
                             "Attempted to update non-existent scanout: {}",
@@ -736,12 +768,27 @@ mod tests {
     use utils::event::EventRx;
     use utils::pollable_channel::pollable_channel;
 
+    thread_local! {
+        /// GTK exports a `GApplication` once per process. `Application` is not
+        /// `Sync`, and GTK tests run on one thread anyway, so each test thread
+        /// builds and registers exactly one.
+        static TEST_APP: Application = {
+            let app = Application::builder().build();
+            app.register(None::<&Cancellable>)
+                .expect("register the test application");
+            app
+        };
+    }
+
+    fn test_app() -> Application {
+        TEST_APP.with(Clone::clone)
+    }
+
     #[test]
     #[ignore = "requires a GTK display"]
     fn window_resize_updates_only_its_scanout() {
         gtk::test_synced(|| {
-            let app = Application::builder().build();
-            app.register(None::<&Cancellable>).unwrap();
+            let app = test_app().clone();
             let (_tx, rx) = pollable_channel().unwrap();
             let resize = Arc::new(DisplayResize::new().unwrap());
             let event = EventRx::from_fd(resize.as_fd(), size_of::<u64>(), 0);
@@ -794,6 +841,61 @@ mod tests {
             });
             assert_eq!(epoll.wait(1, 0, &mut ready).unwrap(), 1);
             assert_eq!(resize.size(0), None);
+        });
+    }
+
+    #[test]
+    #[ignore = "requires a GTK display"]
+    fn a_disabled_scanout_keeps_its_window() {
+        gtk::test_synced(|| {
+            let app = test_app().clone();
+            let (tx, rx) = pollable_channel().unwrap();
+            let resize = Arc::new(DisplayResize::new().unwrap());
+            let worker =
+                DisplayWorker::new(app, "Scanout lifecycle".into(), rx, resize, None, vec![]);
+
+            let configure = |width: u32, height: u32| FrameEvent::ConfigureScanout {
+                scanout_id: 0,
+                display_width: width,
+                display_height: height,
+                width,
+                height,
+                format: krun::ResourceFormat::BlueGreenRedAlpha,
+            };
+
+            tx.send(configure(640, 480)).unwrap();
+            worker.handle_event();
+            let first = worker.scanouts.borrow()[0]
+                .as_ref()
+                .map(|s| s.window.clone());
+            let first = first.expect("a window after the first configure");
+
+            // A resize makes the guest disable and re-create the scanout. The
+            // window must survive that, or it flashes in and out of existence.
+            tx.send(FrameEvent::DisableScanout { scanout_id: 0 })
+                .unwrap();
+            worker.handle_event();
+            {
+                let scanouts = worker.scanouts.borrow();
+                let scanout = scanouts[0].as_ref().expect("the window survives a disable");
+                assert!(!scanout.enabled, "a disabled scanout hides its window");
+                assert!(!scanout.window.is_visible(), "the window is hidden");
+            }
+
+            tx.send(configure(800, 600)).unwrap();
+            worker.handle_event();
+            {
+                let scanouts = worker.scanouts.borrow();
+                let scanout = scanouts[0]
+                    .as_ref()
+                    .expect("the window survives a reconfigure");
+                assert!(scanout.enabled, "a reconfigured scanout shows its window");
+                assert!(
+                    scanout.window == first,
+                    "the same window is reused, not recreated"
+                );
+                assert_eq!((scanout.width, scanout.height), (800, 600));
+            }
         });
     }
 
