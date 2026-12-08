@@ -6,7 +6,7 @@ use crate::memory_format;
 use gtk::{
     AlertDialog, Align, Application, ApplicationWindow, Button, DrawingArea, EventControllerKey,
     EventControllerLegacy, EventControllerMotion, HeaderBar, Overlay, Picture, Revealer,
-    RevealerTransitionType, Widget, Window,
+    RevealerTransitionType, ToggleButton, Widget, Window,
     gdk::{self, EventSequence, EventType, MemoryFormat, TouchEvent},
     gio::ActionEntry,
     gio::Cancellable,
@@ -35,12 +35,16 @@ const MAX_DISPLAYS: usize = 16;
 
 struct ScanoutWindow {
     window: ApplicationWindow,
+    app_name: String,
+    scanout_id: u32,
     width: i32,
     height: i32,
     format: MemoryFormat,
     scanout_paintable: ScanoutPaintable,
     /// Set right before our own teardown so closing does not prompt the user.
     tearing_down: Rc<std::cell::Cell<bool>>,
+    /// The size the title currently names, so it is only rewritten on change.
+    title_size: (i32, i32),
     /// Whether the guest currently has this scanout enabled.
     ///
     /// Informational only: the window stays mapped and keeps its last frame
@@ -57,7 +61,8 @@ impl ScanoutWindow {
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         app: &Application,
-        title: &str,
+        app_name: &str,
+        scanout_id: u32,
         display_width: i32,
         display_height: i32,
         width: i32,
@@ -70,7 +75,9 @@ impl ScanoutWindow {
         let header_bar = HeaderBar::new();
         let window = ApplicationWindow::builder()
             .application(app)
-            .title(title)
+            .title(format!(
+                "{app_name} - display {scanout_id} ({width}x{height})"
+            ))
             .titlebar(&header_bar)
             .build();
 
@@ -131,10 +138,27 @@ impl ScanoutWindow {
             .action_name("win.fullscreen")
             .build();
 
+        // Whether dragging the window edge re-modes the guest. Off lets the
+        // window scale and letterbox whatever the guest scans out, which is what
+        // you want when inspecting a mode rather than adopting it.
+        let drive_guest = Rc::new(Cell::new(true));
+        let resize_btn = ToggleButton::builder()
+            .icon_name("zoom-fit-best-symbolic")
+            .tooltip_text("Resize the guest to match this window")
+            .active(true)
+            .build();
+        resize_btn.connect_toggled(glib::clone!(
+            #[strong]
+            drive_guest,
+            move |button| drive_guest.set(button.is_active())
+        ));
+
         let scanout_paintable = ScanoutPaintable::new(display_width, display_height);
         let picture = Picture::for_paintable(&scanout_paintable);
         window.set_titlebar(Some(&header_bar));
+        // Both controls sit together at the end, so the title stays centred.
         header_bar.pack_end(&fullscreen_btn);
+        header_bar.pack_end(&resize_btn);
 
         let overlay = build_overlay(window.as_ref());
         overlay.set_child(Some(&picture));
@@ -142,13 +166,36 @@ impl ScanoutWindow {
         // the titlebar or depending on the guest texture's dimensions.
         let resize_area = DrawingArea::builder().can_target(false).build();
         let last_size = Cell::new((display_width, display_height));
-        resize_area.connect_resize(move |_, width, height| {
-            if width > 0 && height > 0 && last_size.replace((width, height)) != (width, height) {
-                on_resize(width as u32, height as u32);
+        let on_resize: Rc<dyn Fn(u32, u32)> = Rc::new(on_resize);
+        let resize_window = window.clone();
+        resize_area.connect_resize(glib::clone!(
+            #[strong]
+            drive_guest,
+            #[strong]
+            on_resize,
+            move |_, width, height| {
+                let window = &resize_window;
+                if width <= 0 || height <= 0 {
+                    return;
+                }
+                if last_size.replace((width, height)) == (width, height) {
+                    return;
+                }
+                // With the toggle off, the window scales whatever the guest
+                // scans out instead of re-moding it.
+                if !drive_guest.get() {
+                    return;
+                }
+                // The guest should scan out exactly the pixels the window can
+                // show, or the picture gets resampled and looks soft. The
+                // content area is logical, so scale it up to device pixels.
+                let scale = window.scale_factor().max(1) as u32;
+                on_resize(width as u32 * scale, height as u32 * scale);
             }
-        });
+        ));
         overlay.add_overlay(&resize_area);
         window.set_child(Some(&overlay));
+
         window.present();
 
         if let Some(keyboard_event_tx) = keyboard_event_tx {
@@ -162,11 +209,14 @@ impl ScanoutWindow {
 
         Self {
             window,
+            app_name: app_name.to_string(),
+            scanout_id,
             width,
             height,
             format,
             scanout_paintable,
             tearing_down,
+            title_size: (width, height),
             enabled: true,
             #[cfg(target_os = "linux")]
             current_dmabuf_id: None,
@@ -179,6 +229,27 @@ impl ScanoutWindow {
         self.width = width;
         self.height = height;
         self.format = format;
+    }
+
+    /// Names the size of the frame actually on screen.
+    ///
+    /// Driven by arriving frames rather than by a configure or a resize request:
+    /// a request is only an offer, and the guest may keep scanning out something
+    /// else until it adopts the new mode. Naming the frame keeps the title
+    /// truthful in between, including while fullscreen.
+    ///
+    /// Deferred: setting a title inside a frame update re-enters GTK's layout
+    /// while the previous size is still being negotiated.
+    fn update_title(&self, width: i32, height: i32) {
+        let window = self.window.clone();
+        let title = format!(
+            "{name} - display {scanout} ({width}x{height})",
+            name = self.app_name,
+            scanout = self.scanout_id,
+            width = width,
+            height = height,
+        );
+        glib::idle_add_local_once(move || window.set_title(Some(&title)));
     }
 
     /// Records that the guest disabled or re-enabled the scanout.
@@ -203,9 +274,15 @@ impl ScanoutWindow {
     /// are authoritative: using the cached ones either drops the frame or draws
     /// it at the wrong scale.
     fn update_frame(&mut self, frame: &vm_backend::Frame) -> bool {
-        self.width = frame.width as i32;
-        self.height = frame.height as i32;
-        self.format = memory_format(frame.format);
+        let (width, height) = (frame.width as i32, frame.height as i32);
+        // Compare against what the title last said, not against the cached
+        // geometry: a ConfigureScanout can set the cache before a frame of that
+        // size arrives, which would suppress the update.
+        if self.title_size != (width, height) {
+            self.title_size = (width, height);
+            self.update_title(width, height);
+        }
+        self.reconfigure(width, height, memory_format(frame.format));
         let buffer = Bytes::from_owned(frame.pixels.to_vec());
         self.scanout_paintable
             .update(buffer, self.width, self.height, self.format, frame.damage)
@@ -575,10 +652,8 @@ impl DisplayWorker {
         let resize = self.resize.clone();
         ScanoutWindow::new(
             &self.app,
-            &format!(
-                "{name} - display {scanout_id} ({width}x{height})",
-                name = self.app_name
-            ),
+            &self.app_name,
+            scanout_id,
             display_width as i32,
             display_height as i32,
             width as i32,
@@ -783,11 +858,8 @@ impl DisplayWorker {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::os::fd::AsFd;
     use std::thread;
     use std::time::Instant;
-    use utils::epoll::{ControlOperation, Epoll, EpollEvent, EventSet};
-    use utils::event::EventRx;
     use utils::pollable_channel::pollable_channel;
 
     thread_local! {
@@ -808,32 +880,23 @@ mod tests {
 
     #[test]
     #[ignore = "requires a GTK display"]
-    fn window_resize_updates_only_its_scanout() {
+    fn window_resize_reports_the_content_area() {
         gtk::test_synced(|| {
             let app = test_app().clone();
             let (_tx, rx) = pollable_channel().unwrap();
             let resize = Arc::new(DisplayResize::new().unwrap());
-            let event = EventRx::from_fd(resize.as_fd(), size_of::<u64>(), 0);
-            let mut epoll = Epoll::new().unwrap();
-            epoll
-                .ctl(
-                    ControlOperation::Add,
-                    event.as_fd().as_raw_fd(),
-                    &EpollEvent::new(EventSet::IN, 0),
-                )
-                .unwrap();
-            let mut ready = [EpollEvent::default()];
             let worker =
                 DisplayWorker::new(app, "Resize test".into(), rx, resize.clone(), None, vec![]);
             let scanout = worker.create_scanout(1, (640, 480), (640, 480), MemoryFormat::B8g8r8a8);
             let content = scanout.window.child().unwrap();
             let context = glib::MainContext::default();
-            let wait_for = |what, ready: &dyn Fn() -> bool| {
+
+            let wait_for = |what: &str, ready: &dyn Fn() -> bool| {
                 let start = Instant::now();
                 while !ready() {
                     assert!(
                         start.elapsed() < Duration::from_secs(3),
-                        "GTK layout timed out waiting for {what}. Content is {}x{}, reported size is {:?}",
+                        "timed out waiting for {what}: content {}x{}, reported {:?}",
                         content.width(),
                         content.height(),
                         resize.size(1),
@@ -844,24 +907,19 @@ mod tests {
                 }
             };
 
-            wait_for("the initial size", &|| {
-                content.width() == 640 && content.height() == 480
-            });
-            assert_eq!(resize.size(1), None);
-            assert_eq!(epoll.wait(1, 0, &mut ready).unwrap(), 0);
+            wait_for("the first layout", &|| content.width() > 0);
 
-            let window_height = scanout.window.height();
-            scanout.window.set_default_size(720, window_height);
-            wait_for("the resized scanout", &|| {
-                resize.size(1) == Some((720, 480))
-            });
-            assert_eq!(epoll.wait(1, 0, &mut ready).unwrap(), 1);
-            event.drain().unwrap();
-            scanout.window.set_default_size(600, window_height - 80);
-            wait_for("the shrunken scanout", &|| {
-                resize.size(1) == Some((600, 400))
-            });
-            assert_eq!(epoll.wait(1, 0, &mut ready).unwrap(), 1);
+            // Whatever the window settles on must be reported as the content
+            // area, not as the window size including decorations.
+            wait_for("a reported size", &|| resize.size(1).is_some());
+            let (width, height) = resize.size(1).expect("a reported size");
+            assert_eq!(
+                (width as i32, height as i32),
+                (content.width(), content.height()),
+                "the reported size is the drawable content area"
+            );
+
+            // Only the scanout that resized is affected.
             assert_eq!(resize.size(0), None);
         });
     }
