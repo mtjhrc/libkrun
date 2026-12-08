@@ -3,6 +3,7 @@ use macros::{guest, host};
 pub struct TestVmConfig {
     pub(crate) num_cpus: u8,
     pub(crate) ram_mib: u32,
+    pub(crate) acpi: bool,
 }
 
 #[host]
@@ -14,11 +15,16 @@ mod host {
 
     impl Test for TestVmConfig {
         fn start_vm(self: Box<Self>, test_setup: TestSetup) -> anyhow::Result<()> {
-            let builder = krun::VmmBuilder::new()
+            let mut builder = krun::VmmBuilder::new()
                 .vcpus(self.num_cpus)
                 .map_err(|e| anyhow::anyhow!("vcpus: {e:?}"))?
                 .ram_mib(self.ram_mib)
                 .map_err(|e| anyhow::anyhow!("ram_mib: {e:?}"))?;
+            if self.acpi {
+                builder = builder
+                    .acpi(true)
+                    .map_err(|e| anyhow::anyhow!("acpi: {e:?}"))?;
+            }
             let init_config = init_config_builder(&test_setup, &[]).build();
             setup_and_run(builder, &init_config, &test_setup)
         }
@@ -32,6 +38,7 @@ mod guest {
     use std::fs;
     use std::fs::File;
     use std::io::{BufRead, BufReader};
+    use std::path::Path;
     use std::str::FromStr;
 
     fn detect_num_cpus() -> u32 {
@@ -65,7 +72,23 @@ mod guest {
 
     impl Test for TestVmConfig {
         fn in_guest(self: Box<Self>) {
-            assert_eq!(detect_num_cpus(), self.num_cpus as u32);
+            if self.acpi {
+                assert!(
+                    Path::new("/sys/firmware/acpi/tables/APIC").exists(),
+                    "kernel did not parse the MADT -- ACPI was not used for boot"
+                );
+                assert!(
+                    Path::new("/sys/firmware/acpi/tables/FACP").exists(),
+                    "kernel did not parse the FADT"
+                );
+            }
+
+            assert_eq!(
+                detect_num_cpus(),
+                self.num_cpus as u32,
+                "not all configured vCPUs came online (acpi: {})",
+                self.acpi
+            );
 
             let ram_available = detect_ram_size_mib();
             // Check if ram is within 15% of specified

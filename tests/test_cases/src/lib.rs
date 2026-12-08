@@ -21,9 +21,6 @@ mod test_vm_pause;
 #[cfg(any(feature = "guest", target_os = "macos", target_os = "linux"))]
 use test_vm_pause::TestVmPause;
 
-mod test_acpi_smp;
-use test_acpi_smp::TestAcpiSmp;
-
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 mod test_virtio_blk_irq;
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
@@ -208,6 +205,7 @@ pub fn test_cases() -> Vec<TestCase> {
             Box::new(TestVmConfig {
                 num_cpus: 1,
                 ram_mib: 256,
+                acpi: false,
             }),
         ),
         TestCase::new(
@@ -215,6 +213,16 @@ pub fn test_cases() -> Vec<TestCase> {
             Box::new(TestVmConfig {
                 num_cpus: 2,
                 ram_mib: 1024,
+                acpi: false,
+            }),
+        ),
+        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        TestCase::new(
+            "configure-vm-4cpu-256MiB-acpi",
+            Box::new(TestVmConfig {
+                num_cpus: 4,
+                ram_mib: 256,
+                acpi: true,
             }),
         ),
         #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
@@ -238,7 +246,6 @@ pub fn test_cases() -> Vec<TestCase> {
         ),
         #[cfg(any(feature = "guest", target_os = "macos", target_os = "linux"))]
         TestCase::new("vm-pause", Box::new(TestVmPause)),
-        TestCase::new("acpi-smp-4cpu", Box::new(TestAcpiSmp { num_cpus: 4 })),
         #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
         TestCase::new(
             "virtio-blk-irq-acpi",
