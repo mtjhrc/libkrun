@@ -1,9 +1,5 @@
 use clap::Parser;
 use clap_derive::Parser;
-use gtk_display::{
-    Axis, DisplayBackendHandle, DisplayInputOptions, DisplaySettings, InputBackendHandle,
-    PhysicalSize, TouchArea, TouchScreenOptions,
-};
 
 use log::LevelFilter;
 use regex::{Captures, Regex};
@@ -16,10 +12,15 @@ use std::path::PathBuf;
 use std::process::exit;
 use std::str::FromStr;
 use std::sync::LazyLock;
+use std::sync::{Arc, Mutex};
 use std::thread;
 
 use anyhow::Context;
 use krun::{DeviceManager, GpuCapset};
+use vm_backend::{
+    AgentDisplayFactory, Axis, DisplayInputOptions, DisplaySettings, InputDeviceSpec, PhysicalSize,
+    TouchArea, TouchInjector, TouchScreenOptions, create_inputs,
+};
 
 #[derive(Debug, Clone, Copy)]
 struct DisplayArg {
@@ -109,8 +110,8 @@ struct Args {
 
 fn krun_thread(
     args: &Args,
-    display_backend_handle: DisplayBackendHandle,
-    input_device_handles: Vec<InputBackendHandle>,
+    factory: AgentDisplayFactory,
+    input_specs: Vec<InputDeviceSpec>,
 ) -> anyhow::Result<()> {
     let (target, level, style) = if let Some(path) = &args.color_log {
         let file = std::fs::OpenOptions::new()
@@ -168,18 +169,6 @@ fn krun_thread(
         .build()
         .map_err(|e| anyhow::anyhow!("ConsoleDevice::build: {e}"))?;
 
-    let displays: Vec<DisplaySettings> = args
-        .display
-        .iter()
-        .map(|display| DisplaySettings {
-            width: display.width,
-            height: display.height,
-            refresh_rate: display.refresh_rate,
-            physical_size: display.physical_size,
-        })
-        .collect();
-    let display_backend = display_backend_handle.get(&displays);
-
     let input_files = args
         .input
         .iter()
@@ -206,13 +195,13 @@ fn krun_thread(
             &queue_sizes,
         )
         .map_err(|e| anyhow::anyhow!("VhostUserDevice::new: {e}"))?;
-        vhost_gpu.set_display_backend(display_backend);
+        vhost_gpu.set_display_backend(factory);
         devices.add(vhost_gpu);
     } else {
         let mut gpu = krun::GpuDevice::new(GpuCapset::VIRGL | GpuCapset::VENUS)
             .map_err(|e| anyhow::anyhow!("GpuDevice::new: {e}"))?
             .use_egl(true);
-        gpu.set_display_backend(display_backend);
+        gpu.set_display_backend(factory);
         devices.add(gpu);
     }
     #[cfg(not(target_os = "linux"))]
@@ -223,7 +212,7 @@ fn krun_thread(
         let mut gpu = krun::GpuDevice::new(GpuCapset::VIRGL | GpuCapset::VENUS)
             .map_err(|e| anyhow::anyhow!("GpuDevice::new: {e}"))?
             .use_egl(true);
-        gpu.set_display_backend(display_backend);
+        gpu.set_display_backend(factory);
         devices.add(gpu);
     }
 
@@ -233,13 +222,8 @@ fn krun_thread(
         devices.add(input_device);
     }
 
-    // Configure all input devices
-    for handle in &input_device_handles {
-        let config_backend = handle.get_config();
-        let event_provider_backend = handle.get_events();
-
-        let input_device = krun::InputDevice::new(config_backend, event_provider_backend);
-        devices.add(input_device);
+    for spec in input_specs {
+        devices.add(krun::InputDevice::new(spec.config, spec.port));
     }
 
     let vmm = krun::VmmBuilder::new()
@@ -290,20 +274,55 @@ fn main() -> anyhow::Result<()> {
         }
     }
 
-    let (display_backend, input_backends, display_worker) = gtk_display::init(
-        "libkrun examples/gui_vm".to_string(),
+    let displays: Vec<DisplaySettings> = args
+        .display
+        .iter()
+        .map(|display| DisplaySettings {
+            width: display.width,
+            height: display.height,
+            refresh_rate: display.refresh_rate,
+            physical_size: display.physical_size,
+        })
+        .collect();
+
+    let factory = AgentDisplayFactory::new(displays).context("create the display backend")?;
+    let publisher = factory.publisher();
+    let resize = factory.resize();
+    let touch_options: Vec<_> = per_display_inputs
+        .iter()
+        .flatten()
+        .map(|DisplayInputOptions::TouchScreen(options)| options.clone())
+        .collect();
+    let (input_senders, input_specs) = create_inputs(args.keyboard_input, per_display_inputs)
+        .context("create the input devices")?;
+
+    let touch: Vec<Arc<Mutex<TouchInjector>>> = touch_options
+        .iter()
+        .map(|options| Arc::new(Mutex::new(TouchInjector::new(options.clone()))))
+        .collect();
+
+    let inputs = gtk_display::bind_inputs(
+        &input_senders,
         args.keyboard_input,
-        per_display_inputs,
-    )?;
+        touch.iter().cloned().zip(touch_options.iter().cloned()),
+    );
+    let window = gtk_display::window(
+        "libkrun examples/gui_vm".to_string(),
+        &publisher,
+        resize,
+        inputs,
+        false,
+    )
+    .context("create the window")?;
 
     thread::scope(|s| {
         s.spawn(|| {
-            if let Err(e) = krun_thread(&args, display_backend, input_backends) {
+            if let Err(e) = krun_thread(&args, factory, input_specs) {
                 eprintln!("{e}");
                 exit(1);
             }
         });
-        display_worker.run()
+        window.run()
     });
     unreachable!("Expected libkrun (or error handling) to exit the process");
 }

@@ -1,179 +1,155 @@
-mod display_backend;
+//! A GTK4 window for a libkrun microVM.
+//!
+//! The window is an observer: it renders [`FrameEvent`]s published by
+//! [`vm_backend`] and writes input into the same channels an agent writes to. It
+//! never owns the framebuffer, so a run with no window behaves identically.
+
 mod display_worker;
-mod input_backend;
-mod input_constants;
+#[cfg(target_os = "linux")]
+mod dmabuf;
 mod scanout_paintable;
 
-use crate::display_worker::DisplayWorker;
-use crate::input_backend::{GtkInputConfig, GtkInputEventProvider};
-use anyhow::Context;
-pub use display_backend::DisplayEvent;
-use display_backend::DisplayResize;
-pub use display_backend::GtkDisplayBackend;
-pub use display_backend::{DisplaySettings, PhysicalSize};
-use krun::DisplayBackendFactory;
-use krun::{InputAbsInfo, InputEvent, InputEventsImpl, InputQueryConfig};
-use std::sync::Arc;
-use utils::pollable_channel::{PollableChannelReciever, PollableChannelSender, pollable_channel};
+pub use display_worker::DisplayWorker;
+pub use gtk::gdk::MemoryFormat;
 
-pub struct DisplayBackendHandle {
-    tx: PollableChannelSender<DisplayEvent>,
-    resize: Arc<DisplayResize>,
+use gtk::gdk::MemoryFormat as GdkMemoryFormat;
+use krun::{InputEvent, ResourceFormat};
+use std::sync::{Arc, Mutex};
+use utils::pollable_channel::{PollableChannelSender, pollable_channel};
+use vm_backend::{
+    DisplayResize, FrameEvent, InputSenders, Publisher, TouchInjector, TouchScreenOptions,
+};
+
+/// A touchscreen device the window drives.
+///
+/// The injector is shared with the agent socket, so both drivers produce the
+/// same events.
+#[derive(Clone)]
+pub struct TouchBinding {
+    pub scanout: u32,
+    pub sender: PollableChannelSender<InputEvent>,
+    pub injector: Arc<Mutex<TouchInjector>>,
+    pub options: TouchScreenOptions,
 }
 
-impl DisplayBackendHandle {
-    pub fn get(&self, displays: &[DisplaySettings]) -> impl DisplayBackendFactory + 'static {
-        GtkDisplayBackend::new(self.tx.clone(), displays.into()).with_resize(self.resize.clone())
-    }
+/// The window's view of the VM's input devices.
+#[derive(Default)]
+pub struct InputBinding {
+    pub keyboard: Option<PollableChannelSender<InputEvent>>,
+    /// Touchscreens grouped by the display they belong to.
+    pub touch: Vec<Vec<TouchBinding>>,
 }
 
-pub struct InputBackendHandle {
-    rx: PollableChannelReciever<InputEvent>,
-    input_config: GtkInputConfig,
-}
-
-impl InputBackendHandle {
-    fn new(rx: PollableChannelReciever<InputEvent>, device_type: GtkInputConfig) -> Self {
-        Self {
-            rx,
-            input_config: device_type,
-        }
-    }
-
-    pub fn get_events(&self) -> impl InputEventsImpl + 'static {
-        GtkInputEventProvider::new(self.rx.clone())
-    }
-
-    pub fn get_config(&self) -> impl InputQueryConfig + 'static {
-        self.input_config.clone()
-    }
-}
-
-pub struct DisplayBackendWorker {
+/// Owns the GTK main loop and everything the window needs.
+pub struct GtkWindow {
     app_name: String,
-    display_rx: PollableChannelReciever<DisplayEvent>,
+    rx: utils::pollable_channel::PollableChannelReciever<FrameEvent>,
     resize: Arc<DisplayResize>,
-    keyboard_tx: Option<PollableChannelSender<InputEvent>>,
-    per_display_inputs: Vec<Vec<(PollableChannelSender<InputEvent>, DisplayInputOptions)>>,
+    inputs: InputBinding,
+    read_only: bool,
 }
 
-impl DisplayBackendWorker {
-    /// NOTE: on macOS GTK has to run on the main thread of the application.
+/// Registers a window as an observer of `publisher` and returns it.
+///
+/// [`GtkWindow::run`] must run on the thread that will own GTK, which is the
+/// main thread everywhere but a few test harnesses.
+pub fn window(
+    app_name: String,
+    publisher: &Publisher,
+    resize: Arc<DisplayResize>,
+    inputs: InputBinding,
+    read_only: bool,
+) -> anyhow::Result<GtkWindow> {
+    let (tx, rx) = pollable_channel().map_err(|e| anyhow::anyhow!("window channel: {e}"))?;
+    publisher.add_observer(tx);
+    Ok(GtkWindow {
+        app_name,
+        rx,
+        resize,
+        inputs,
+        read_only,
+    })
+}
+
+impl GtkWindow {
     pub fn run(self) {
+        // One controller set per display, which is what the worker indexes by
+        // scanout id. Each display gets the touchscreens bound to it.
         DisplayWorker::run(
             self.app_name,
-            self.display_rx,
+            self.rx,
             self.resize,
-            self.keyboard_tx,
-            self.per_display_inputs,
+            self.inputs.keyboard,
+            self.inputs.touch,
+            self.read_only,
         );
     }
 }
 
-#[derive(Copy, Clone, Debug, Default)]
-pub struct Axis {
-    pub min: i32,
-    pub max: i32,
-    pub res: i32,
-    pub flat: i32,
-    pub fuzz: i32,
+/// Binds the existing input senders to the window's controllers.
+///
+/// Mirrors the order [`vm_backend::create_inputs`] creates devices in: the
+/// keyboard first when present, then one touchscreen per display.
+pub fn bind_inputs(
+    inputs: &InputSenders,
+    keyboard: bool,
+    touch: impl IntoIterator<Item = (Arc<Mutex<TouchInjector>>, TouchScreenOptions)>,
+) -> InputBinding {
+    let mut index = 0;
+    let keyboard_sender = if keyboard {
+        index += 1;
+        inputs.get(0).cloned()
+    } else {
+        None
+    };
+    InputBinding {
+        keyboard: keyboard_sender,
+        touch: touch
+            .into_iter()
+            .enumerate()
+            .filter_map(|(scanout, (injector, options))| {
+                let sender = inputs.get(index)?.clone();
+                index += 1;
+                Some(TouchBinding {
+                    scanout: scanout as u32,
+                    sender,
+                    injector,
+                    options,
+                })
+            })
+            .collect::<Vec<_>>()
+            .into_iter()
+            .fold(
+                Vec::<Vec<TouchBinding>>::new(),
+                |mut per_scanout: Vec<Vec<TouchBinding>>, binding| {
+                    let scanout = binding.scanout as usize;
+                    if per_scanout.len() <= scanout {
+                        per_scanout.resize_with(scanout + 1, Vec::new);
+                    }
+                    per_scanout[scanout].push(binding);
+                    per_scanout
+                },
+            ),
+    }
 }
 
-impl From<Axis> for InputAbsInfo {
-    fn from(val: Axis) -> Self {
-        InputAbsInfo {
-            min: val.min,
-            max: val.max,
-            fuzz: val.fuzz,
-            flat: val.flat,
-            res: val.res,
+/// Translates a virtio-gpu scanout format to the GDK format used to render it.
+///
+/// Alpha is ignored: the guest treats it as opaque, and blending it with the
+/// window background would make white-on-white content invisible.
+fn memory_format(format: ResourceFormat) -> GdkMemoryFormat {
+    match format {
+        ResourceFormat::BlueGreenRedAlpha | ResourceFormat::BlueGreenRedPad => {
+            GdkMemoryFormat::B8g8r8x8
+        }
+        ResourceFormat::AlphaRedGreenBlue | ResourceFormat::PadRedGreenBlue => {
+            GdkMemoryFormat::X8r8g8b8
+        }
+        ResourceFormat::RedGreenBlueAlpha | ResourceFormat::RedGreenBluePad => {
+            GdkMemoryFormat::R8g8b8x8
+        }
+        ResourceFormat::PadBlueGreenRed | ResourceFormat::AlphaBlueGreenRed => {
+            GdkMemoryFormat::X8b8g8r8
         }
     }
-}
-
-#[derive(Copy, Clone, Debug)]
-pub struct TouchArea {
-    pub x: Axis,
-    pub y: Axis,
-}
-
-#[derive(Clone, Debug)]
-pub struct TouchScreenOptions {
-    /// Touchscreen area into which to map the events
-    pub area: TouchArea,
-    /// Enable emitting multitouch events
-    pub emit_mt: bool,
-    /// Enable emitting non-multitouch ABS_X/ABS_Y events (in addition to the multitouch events)
-    pub emit_non_mt: bool,
-    /// Translate mouse click & drag into touch events
-    pub triggered_by_mouse: bool,
-    /// Custom device name reported to the guest (defaults to "libkrun Touchscreen")
-    pub device_name: Option<String>,
-}
-
-#[derive(Clone, Debug)]
-pub enum DisplayInputOptions {
-    TouchScreen(TouchScreenOptions),
-}
-
-/// Create gtk display and input backends
-/// `per_display_inputs` is an array indexed by display id.
-/// It contains inputs associated with that specific scanout
-pub fn init(
-    app_name: String,
-    keyboard_input: bool,
-    per_display_inputs: Vec<Vec<DisplayInputOptions>>,
-) -> anyhow::Result<(
-    DisplayBackendHandle,
-    Vec<InputBackendHandle>,
-    DisplayBackendWorker,
-)> {
-    let mut input_backend_handles =
-        Vec::with_capacity(keyboard_input as usize + per_display_inputs.len());
-
-    let mut keyboard_tx = None;
-    if keyboard_input {
-        let (tx, rx) = pollable_channel().context("Failed to create keyboard events channel")?;
-        input_backend_handles.push(InputBackendHandle::new(rx, GtkInputConfig::Keyboard));
-        keyboard_tx = Some(tx);
-    }
-
-    let mut per_display_event_tx = Vec::with_capacity(per_display_inputs.len());
-
-    for display_input_configs in per_display_inputs {
-        let mut inputs = Vec::with_capacity(display_input_configs.len());
-
-        for user_options in &display_input_configs {
-            match user_options {
-                DisplayInputOptions::TouchScreen(options) => {
-                    let (tx, rx) = pollable_channel()
-                        .context("Failed to create touchscreen events channel")?;
-                    input_backend_handles.push(InputBackendHandle::new(
-                        rx,
-                        GtkInputConfig::TouchScreen(options.clone()),
-                    ));
-                    inputs.push((tx, user_options.clone()))
-                }
-            }
-        }
-        per_display_event_tx.push(inputs);
-    }
-
-    let (display_tx, display_rx) =
-        pollable_channel().context("Failed to create display events channel")?;
-    let resize = Arc::new(DisplayResize::new().context("Failed to create display resize event")?);
-    let display_backend = DisplayBackendHandle {
-        tx: display_tx,
-        resize: resize.clone(),
-    };
-
-    let worker = DisplayBackendWorker {
-        app_name,
-        display_rx,
-        resize,
-        keyboard_tx,
-        per_display_inputs: per_display_event_tx,
-    };
-
-    Ok((display_backend, input_backend_handles, worker))
 }

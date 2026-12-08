@@ -4,6 +4,7 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
+vm_backend = { path = "../krun_vm_backend" }
 gtk_display = { path = "../krun_gtk_display" }
 krun = { package = "libkrun-via-cdylib", path = "../../bindings/libkrun-via-cdylib", features = ["ffier-strong", "gpu", "input", "vhost-user"] }
 krun-init = { package = "krun-init-blob-via-cdylib", path = "../../bindings/init-blob-via-cdylib", features = ["ffier-strong"] }

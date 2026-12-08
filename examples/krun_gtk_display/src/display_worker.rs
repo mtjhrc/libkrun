@@ -1,31 +1,8 @@
 use super::scanout_paintable::ScanoutPaintable;
-use crate::display_backend::DisplayResize;
-use crate::{Axis, DisplayEvent, DisplayInputOptions, TouchArea, TouchScreenOptions};
-use krun::DisplayBackendError;
+use crate::TouchBinding;
 #[cfg(target_os = "linux")]
-use krun::DmabufExport;
-use krun::Rect;
-use krun::{InputEvent, InputEventType};
-use log::{debug, trace, warn};
-use std::cell::{Cell, RefCell};
-#[cfg(target_os = "linux")]
-use std::collections::HashMap;
-use std::collections::HashSet;
-use std::iter;
-#[cfg(target_os = "linux")]
-use std::ops::Deref;
-use std::os::fd::AsRawFd;
-use std::rc::Rc;
-use std::sync::Arc;
-use std::time::Duration;
-
-use utils::pollable_channel::{PollableChannelReciever, PollableChannelSender};
-
-use crate::input_backend::{MAX_FINGERS, gtk_keycode_to_linux};
-use crate::input_constants::{
-    ABS_MT_POSITION_X, ABS_MT_POSITION_Y, ABS_MT_SLOT, ABS_MT_TRACKING_ID, ABS_X, ABS_Y, BTN_TOUCH,
-    SYN_REPORT,
-};
+use crate::dmabuf::SharedDmabuf;
+use crate::memory_format;
 use gtk::{
     AlertDialog, Align, Application, ApplicationWindow, Button, DrawingArea, EventControllerKey,
     EventControllerLegacy, EventControllerMotion, HeaderBar, Overlay, Picture, Revealer,
@@ -40,283 +17,21 @@ use gtk::{
     graphene::Point,
     prelude::*,
 };
+use krun::{InputEvent, InputEventType, Rect};
+use log::{debug, trace, warn};
+use std::cell::{Cell, RefCell};
+use std::collections::{HashMap, HashSet};
+use std::os::fd::AsRawFd;
+use std::rc::Rc;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use utils::pollable_channel::{PollableChannelReciever, PollableChannelSender};
+use vm_backend::{DisplayResize, FrameEvent, SYN_REPORT, TouchInjector, TouchState};
 
 type EventSender = PollableChannelSender<InputEvent>;
 
 /// Matches `VIRTIO_GPU_MAX_SCANOUTS`, the most scanouts a guest can ask for.
 const MAX_DISPLAYS: usize = 16;
-
-#[derive(Debug)]
-struct FingerState {
-    seq: Option<EventSequence>,
-    tracking_id: Option<u16>,
-    pos: Option<(i32, i32)>,
-}
-
-#[derive(Debug, Default)]
-struct FingerTracker {
-    fingers: [Option<FingerState>; MAX_FINGERS],
-}
-
-impl FingerTracker {
-    fn track(&mut self, seq: Option<EventSequence>) -> (u16, &mut FingerState) {
-        let mut finger_idx = 0;
-        let mut found_empty_slot = false;
-        if let Some(seq) = &seq {
-            for (idx, f) in self.fingers.iter_mut().enumerate() {
-                match f {
-                    Some(s) if s.seq.as_ref() == Some(seq) => {
-                        finger_idx = idx;
-                        break;
-                    }
-                    None if !found_empty_slot => {
-                        finger_idx = idx;
-                        found_empty_slot = true;
-                    }
-                    _ => continue,
-                }
-            }
-        }
-
-        match self.fingers[finger_idx] {
-            Some(ref mut finger_state) => (finger_idx as u16, finger_state),
-            None => {
-                let finger_state = self.fingers[finger_idx].insert(FingerState {
-                    seq: seq.clone(),
-                    tracking_id: None,
-                    pos: None,
-                });
-                (finger_idx as u16, finger_state)
-            }
-        }
-    }
-
-    fn get_by_id(&self, finger_idx: u16) -> Option<&FingerState> {
-        self.fingers[finger_idx as usize].as_ref()
-    }
-
-    fn delete_by_idx(&mut self, finger_idx: u16) {
-        self.fingers[finger_idx as usize] = None;
-    }
-}
-
-#[derive(Debug, Clone, Copy, Eq, PartialEq)]
-enum TouchState {
-    Begin,
-    Update,
-    End,
-}
-
-struct TouchEventSequencedSender {
-    fingers: FingerTracker,
-    synced_finger_zero_pos: (i32, i32),
-    last_tracking_id: u16,
-    active_finger_idx: u16,
-    options: TouchScreenOptions,
-    queue: Vec<InputEvent>,
-    tx: EventSender,
-    requested_deferred_sync: bool,
-}
-
-impl TouchEventSequencedSender {
-    fn new(tx: EventSender, options: TouchScreenOptions) -> Self {
-        Self {
-            fingers: Default::default(),
-            synced_finger_zero_pos: (0, 0),
-            last_tracking_id: 0,
-            active_finger_idx: u16::MAX,
-            options,
-            queue: Vec::new(),
-            tx,
-            requested_deferred_sync: true,
-        }
-    }
-
-    fn sync(&mut self) {
-        if self.queue.is_empty() {
-            return;
-        }
-        self.requested_deferred_sync = false;
-
-        let pending_events = [const {
-            InputEvent {
-                type_: 0,
-                code: 0,
-                value: 0,
-            }
-        }; 2];
-        let mut pending_events_len = 0;
-
-        if self.options.emit_non_mt
-            && let Some(finger_pos) = self.fingers.get_by_id(0).and_then(|f| f.pos)
-        {
-            if finger_pos.0 != self.synced_finger_zero_pos.0 {
-                self.queue.push(InputEvent {
-                    type_: InputEventType::Abs as u16,
-                    code: ABS_X,
-                    value: finger_pos.0,
-                });
-                pending_events_len += 1;
-            }
-
-            if finger_pos.1 != self.synced_finger_zero_pos.1 {
-                self.queue.push(InputEvent {
-                    type_: InputEventType::Abs as u16,
-                    code: ABS_Y,
-                    value: finger_pos.1,
-                });
-                pending_events_len += 1;
-            }
-            self.synced_finger_zero_pos = finger_pos;
-        }
-
-        let final_sync_event = iter::once(InputEvent {
-            type_: InputEventType::Syn as u16,
-            code: SYN_REPORT,
-            value: 0,
-        });
-
-        let input_events = self.queue.drain(..);
-
-        let iter = pending_events[..pending_events_len].iter().copied();
-        self.tx
-            .send_many(input_events.chain(final_sync_event).chain(iter))
-            .unwrap();
-    }
-
-    // Map relative coordinates to the touchscreen axis
-    fn map_position(
-        TouchArea {
-            x:
-                Axis {
-                    min: min_x,
-                    max: max_x,
-                    ..
-                },
-            y:
-                Axis {
-                    min: min_y,
-                    max: max_y,
-                    ..
-                },
-        }: TouchArea,
-        (x, y): (f64, f64),
-    ) -> (i32, i32) {
-        let mapped_x = x * (f64::from(max_x) - f64::from(min_x)) + f64::from(min_x);
-        let mapped_y = y * (f64::from(max_y) - f64::from(min_y)) + f64::from(min_y);
-
-        // Clamp the coordinates to be sure they cannot be  slightly out of bounds due to rounding
-        let mapped_x = (mapped_x.round() as i32).clamp(min_x, max_x);
-        let mapped_y = (mapped_y.round() as i32).clamp(min_y, max_y);
-        (mapped_x, mapped_y)
-    }
-
-    // None passed as EventSequence implicitly means finger `0`
-    // returns true fi a deferred sync should be scheduled
-    fn push_event(
-        &mut self,
-        seq: Option<EventSequence>,
-        state: TouchState,
-        position: (f64, f64),
-    ) -> bool {
-        let (finger_idx, finger) = self.fingers.track(seq);
-        let (x, y) = Self::map_position(self.options.area, position);
-
-        // Ignore other fingers if multitouch is disabled
-        if !self.options.emit_mt && finger_idx != 0 {
-            return false;
-        }
-
-        let (old_x, old_y) = finger
-            .pos
-            .map(|(x, y)| (Some(x), Some(y)))
-            .unwrap_or((None, None));
-
-        if self.options.emit_mt {
-            if self.active_finger_idx != finger_idx {
-                self.queue.push(InputEvent {
-                    type_: InputEventType::Abs as u16,
-                    code: ABS_MT_SLOT,
-                    value: i32::from(finger_idx),
-                });
-                self.active_finger_idx = finger_idx;
-            }
-
-            if finger.tracking_id.is_none() {
-                self.last_tracking_id = self.last_tracking_id.wrapping_add(1);
-                finger.tracking_id = Some(self.last_tracking_id);
-                self.queue.push(InputEvent {
-                    type_: InputEventType::Abs as u16,
-                    code: ABS_MT_TRACKING_ID,
-                    value: i32::from(self.last_tracking_id),
-                });
-            }
-
-            if old_x.is_none_or(|old_x| old_x != x) {
-                self.queue.push(InputEvent {
-                    type_: InputEventType::Abs as u16,
-                    code: ABS_MT_POSITION_X,
-                    value: x,
-                });
-            }
-
-            if old_y.is_none_or(|old_y| old_y != y) {
-                self.queue.push(InputEvent {
-                    type_: InputEventType::Abs as u16,
-                    code: ABS_MT_POSITION_Y,
-                    value: y,
-                });
-            }
-        }
-        finger.pos = Some((x, y));
-
-        match state {
-            TouchState::Begin => {
-                if self.options.emit_non_mt {
-                    self.queue.push(InputEvent {
-                        type_: InputEventType::Key as u16,
-                        code: BTN_TOUCH,
-                        value: 1,
-                    });
-                }
-                self.sync();
-                false
-            }
-            TouchState::End => {
-                // Sync in case we have a position update to emit it separately
-                self.sync();
-
-                if self.options.emit_mt {
-                    self.queue.push(InputEvent {
-                        type_: InputEventType::Abs as u16,
-                        code: ABS_MT_TRACKING_ID,
-                        value: -1,
-                    });
-                }
-
-                if self.options.emit_non_mt {
-                    self.queue.push(InputEvent {
-                        type_: InputEventType::Key as u16,
-                        code: BTN_TOUCH,
-                        value: 0,
-                    });
-                }
-
-                self.fingers.delete_by_idx(finger_idx);
-                self.sync();
-                false
-            }
-            TouchState::Update => {
-                if self.requested_deferred_sync {
-                    false
-                } else {
-                    self.requested_deferred_sync = true;
-                    true
-                }
-            }
-        }
-    }
-}
 
 struct ScanoutWindow {
     window: ApplicationWindow,
@@ -341,7 +56,7 @@ impl ScanoutWindow {
         height: i32,
         format: MemoryFormat,
         keyboard_event_tx: Option<EventSender>,
-        per_display_inputs: Vec<(EventSender, DisplayInputOptions)>,
+        touchscreens: Vec<TouchBinding>,
         on_resize: impl Fn(u32, u32) + 'static,
     ) -> Self {
         let header_bar = HeaderBar::new();
@@ -422,7 +137,9 @@ impl ScanoutWindow {
             picture.grab_focus();
             attach_keyboard(keyboard_event_tx, &picture);
         }
-        attach_per_display_inputs(&picture, &overlay, per_display_inputs);
+        if !touchscreens.is_empty() {
+            attach_touchscreens(&picture, &overlay, touchscreens);
+        }
 
         Self {
             window,
@@ -449,25 +166,9 @@ impl ScanoutWindow {
     }
 
     #[cfg(target_os = "linux")]
-    pub fn set_dmabuf(
-        &mut self,
-        dmabuf: SharedDmabuf,
-        _src_rect: Option<Rect>,
-        damage_area: Option<Rect>,
-    ) -> bool {
-        // Build texture immediately and return success/failure
+    fn set_dmabuf(&self, dmabuf: SharedDmabuf, damage: Option<Rect>) -> bool {
         self.scanout_paintable
-            .configure_dmabuf(dmabuf, None, damage_area)
-    }
-
-    #[cfg(target_os = "linux")]
-    pub fn set_current_dmabuf_id(&mut self, dmabuf_id: u32) {
-        self.current_dmabuf_id = Some(dmabuf_id);
-    }
-
-    #[cfg(target_os = "linux")]
-    pub fn get_current_dmabuf_id(&self) -> Option<u32> {
-        self.current_dmabuf_id
+            .configure_dmabuf(dmabuf, None, damage)
     }
 }
 
@@ -480,7 +181,6 @@ impl Drop for ScanoutWindow {
 fn attach_keyboard(keyboard_tx: EventSender, widget: &impl IsA<Widget>) {
     let key_controller = EventControllerKey::new();
 
-    // Handle key press events
     let forwarder_press = keyboard_tx.clone();
     let pressed_keys = Rc::new(RefCell::new(HashSet::new()));
     let pressed_keys_clone = pressed_keys.clone();
@@ -489,55 +189,73 @@ fn attach_keyboard(keyboard_tx: EventSender, widget: &impl IsA<Widget>) {
         if linux_keycode == 0 {
             debug!("Unknown key GTK key={}, code={}", key, keycode);
             return Propagation::Proceed;
-        } else {
-            debug!(
-                "Forwarding key press: GTK key={}, code={}, Linux code={}",
-                key, keycode, linux_keycode
-            );
         }
+        debug!(
+            "Forwarding key press: GTK key={}, code={}, Linux code={}",
+            key, keycode, linux_keycode
+        );
         let is_first_keypress = pressed_keys_clone.borrow_mut().insert(linux_keycode);
-        let input_event = InputEvent {
-            type_: InputEventType::Key as u16,
-            code: linux_keycode,
-            value: if is_first_keypress { 1 } else { 2 },
-        };
-        forwarder_press.send(input_event).unwrap();
-        let syn = InputEvent {
-            type_: InputEventType::Syn as u16,
-            code: SYN_REPORT,
-            value: 0,
-        };
-        forwarder_press.send(syn).unwrap();
+        forwarder_press
+            .send_many([
+                InputEvent {
+                    type_: InputEventType::Key as u16,
+                    code: linux_keycode,
+                    value: if is_first_keypress { 1 } else { 2 },
+                },
+                InputEvent {
+                    type_: InputEventType::Syn as u16,
+                    code: SYN_REPORT,
+                    value: 0,
+                },
+            ])
+            .unwrap();
         Propagation::Proceed
     });
 
-    // Handle key release events
-    let forwarder_release = keyboard_tx.clone();
+    let forwarder_release = keyboard_tx;
     key_controller.connect_key_released(move |_controller, key, keycode, _modifiers| {
         let linux_keycode = gtk_keycode_to_linux(keycode);
-        let input_event = InputEvent {
-            type_: InputEventType::Key as u16,
-            code: linux_keycode,
-            value: 0, // Key release
-        };
         debug!(
             "Forwarding key release: GTK key={}, code={}, Linux code={}",
             key, keycode, linux_keycode
         );
         pressed_keys.borrow_mut().remove(&linux_keycode);
-
-        forwarder_release.send(input_event).unwrap();
-        let syn = InputEvent {
-            type_: InputEventType::Syn as u16,
-            code: SYN_REPORT,
-            value: 0,
-        };
-        forwarder_release.send(syn).unwrap();
+        forwarder_release
+            .send_many([
+                InputEvent {
+                    type_: InputEventType::Key as u16,
+                    code: linux_keycode,
+                    value: 0,
+                },
+                InputEvent {
+                    type_: InputEventType::Syn as u16,
+                    code: SYN_REPORT,
+                    value: 0,
+                },
+            ])
+            .unwrap();
     });
+
     widget.add_controller(key_controller);
 }
 
-/// Map a point (px, py in window coordinates) to the coordinates of a paintable inside a picture
+/// Maps a GTK key code to a Linux input key code, or 0 when unsupported.
+///
+/// GTK key codes are the Linux codes offset by 8.
+fn gtk_keycode_to_linux(gtk_key: u32) -> u16 {
+    const GTK_KEY_OFFSET: u32 = 8;
+    if gtk_key < GTK_KEY_OFFSET {
+        return 0;
+    }
+    let linux_key = (gtk_key - GTK_KEY_OFFSET) as u16;
+    if vm_backend::SUPPORTED_KEYBOARD_KEYS.contains(&linux_key) {
+        linux_key
+    } else {
+        0
+    }
+}
+
+/// Maps a point (px, py in window coordinates) to the coordinates of a paintable inside a picture
 /// The returned coordinates are normalized where (0..1) corresponds to coords within the paintable
 fn compute_point_inside_paintable(
     picture: &Picture,
@@ -575,81 +293,137 @@ fn compute_point_inside_paintable(
     Some((x_rel.clamp(0.0, 1.0), y_rel.clamp(0.0, 1.0)))
 }
 
-fn attach_per_display_inputs(
-    picture: &Picture,
-    overlay: &Overlay,
-    per_display_inputs: Vec<(EventSender, DisplayInputOptions)>,
-) {
-    for (tx, options) in per_display_inputs {
-        match options {
-            DisplayInputOptions::TouchScreen(options) => {
-                let triggered_by_mouse = options.triggered_by_mouse;
-                let input_controller = EventControllerLegacy::new();
-                let touch_sender =
-                    Rc::new(RefCell::new(TouchEventSequencedSender::new(tx, options)));
+/// Attaches one controller per touchscreen to the picture.
+///
+/// The injector is shared with the agent socket, so a window click and a socket
+/// click take the identical path: this function only names the finger and the
+/// state, then hands the events to the same injector the socket uses.
+fn attach_touchscreens(picture: &Picture, overlay: &Overlay, touchscreens: Vec<TouchBinding>) {
+    struct Controller {
+        sender: EventSender,
+        injector: Arc<Mutex<TouchInjector>>,
+        /// GTK touch sequences in arrival order, mapped to finger slots.
+        fingers: RefCell<HashMap<EventSequence, u16>>,
+        next_finger: Cell<u16>,
+        pressed: Cell<bool>,
+    }
 
-                let picture_weak = Downgrade::downgrade(picture);
-                let overlay_weak = Downgrade::downgrade(overlay);
-
-                input_controller.connect_event(move |_, event| {
-                    let picture = picture_weak.upgrade().unwrap();
-                    let overlay = overlay_weak.upgrade().unwrap();
-
-                    let (x, y);
-                    let state;
-                    let seq;
-
-                    if let Some(event) = event.downcast_ref::<TouchEvent>() {
-                        (x, y) = event.position().unwrap();
-                        state = match event.event_type() {
-                            EventType::TouchBegin => TouchState::Begin,
-                            EventType::TouchUpdate => TouchState::Update,
-                            EventType::TouchEnd | EventType::TouchCancel => TouchState::End,
-                            _ => return Propagation::Proceed,
-                        };
-                        seq = Some(event.event_sequence());
-                    } else if let Some(event) = event.downcast_ref::<gdk::ButtonEvent>()
-                        && triggered_by_mouse
-                        && event.modifier_state().contains(ModifierType::BUTTON1_MASK)
-                    {
-                        (x, y) = event.position().unwrap();
-                        state = match event.event_type() {
-                            EventType::ButtonPress => TouchState::Begin,
-                            EventType::ButtonRelease => TouchState::End,
-                            _ => return Propagation::Proceed,
-                        };
-                        seq = None;
-                    } else if let Some(event) = event.downcast_ref::<gdk::MotionEvent>()
-                        && triggered_by_mouse
-                        && event.modifier_state().contains(ModifierType::BUTTON1_MASK)
-                    {
-                        (x, y) = event.position().unwrap();
-                        state = TouchState::Update;
-                        seq = None;
-                    } else {
-                        return Propagation::Proceed;
-                    }
-
-                    let Some((x, y)) = compute_point_inside_paintable(&picture, &overlay, (x, y))
-                    else {
-                        return Propagation::Proceed;
-                    };
-
-                    let requested_deferred_sync =
-                        touch_sender.borrow_mut().push_event(seq, state, (x, y));
-
-                    if requested_deferred_sync {
-                        let touch_sender = touch_sender.clone();
-                        timeout_add_local_once(Duration::from_millis(0), move || {
-                            touch_sender.borrow_mut().sync();
-                        });
-                    }
-
-                    Propagation::Stop
-                });
-                overlay.add_controller(input_controller);
+    impl Controller {
+        fn emit(&self, events: Vec<InputEvent>) {
+            if !events.is_empty() {
+                let _ = self.sender.send_many(events);
             }
         }
+    }
+
+    let picture_weak = Downgrade::downgrade(picture);
+    let overlay_weak = Downgrade::downgrade(overlay);
+
+    for binding in touchscreens {
+        let controller = Rc::new(Controller {
+            sender: binding.sender,
+            injector: binding.injector,
+            fingers: RefCell::new(HashMap::new()),
+            next_finger: Cell::new(0),
+            pressed: Cell::new(false),
+        });
+        let pressed_by_mouse = controller
+            .injector
+            .lock()
+            .unwrap()
+            .options()
+            .triggered_by_mouse;
+
+        let input_controller = EventControllerLegacy::new();
+        let picture_weak = picture_weak.clone();
+        let overlay_weak = overlay_weak.clone();
+
+        input_controller.connect_event(move |_, event| {
+            let picture = picture_weak.upgrade().unwrap();
+            let overlay = overlay_weak.upgrade().unwrap();
+
+            let (position, state, seq) = if let Some(event) = event.downcast_ref::<TouchEvent>() {
+                let state = match event.event_type() {
+                    EventType::TouchBegin => TouchState::Begin,
+                    EventType::TouchUpdate => TouchState::Update,
+                    EventType::TouchEnd | EventType::TouchCancel => TouchState::End,
+                    _ => return Propagation::Proceed,
+                };
+                (
+                    event.position().unwrap(),
+                    state,
+                    Some(event.event_sequence()),
+                )
+            } else if let Some(event) = event.downcast_ref::<gdk::ButtonEvent>()
+                && pressed_by_mouse
+                && event.modifier_state().contains(ModifierType::BUTTON1_MASK)
+            {
+                let state = match event.event_type() {
+                    EventType::ButtonPress => TouchState::Begin,
+                    EventType::ButtonRelease => TouchState::End,
+                    _ => return Propagation::Proceed,
+                };
+                controller.pressed.set(state == TouchState::Begin);
+                (event.position().unwrap(), state, None)
+            } else if let Some(event) = event.downcast_ref::<gdk::MotionEvent>()
+                && pressed_by_mouse
+                && controller.pressed.get()
+            {
+                (event.position().unwrap(), TouchState::Update, None)
+            } else {
+                return Propagation::Proceed;
+            };
+
+            let Some(position) = compute_point_inside_paintable(&picture, &overlay, position)
+            else {
+                return Propagation::Proceed;
+            };
+
+            let finger = match seq {
+                Some(seq) => {
+                    let mut fingers = controller.fingers.borrow_mut();
+                    if state == TouchState::End {
+                        fingers.remove(&seq).unwrap_or(0)
+                    } else {
+                        let next = controller.next_finger.get();
+                        *fingers.entry(seq).or_insert_with(|| {
+                            controller.next_finger.set(next.wrapping_add(1));
+                            next
+                        })
+                    }
+                }
+                None => {
+                    if state == TouchState::End {
+                        controller.next_finger.set(0);
+                    }
+                    0
+                }
+            };
+
+            let (events, deferred) = {
+                let mut injector = controller.injector.lock().unwrap();
+                let events = injector.step(finger, state, position);
+                let deferred = injector.wants_flush();
+                (events, deferred)
+            };
+            controller.emit(events);
+
+            // Motion arrives faster than the guest can use it, so one flush per
+            // GTK frame instead of one SYN per motion event.
+            if deferred {
+                let sender = controller.sender.clone();
+                let injector = controller.injector.clone();
+                timeout_add_local_once(Duration::from_millis(4), move || {
+                    let events = injector.lock().unwrap().flush();
+                    if !events.is_empty() {
+                        let _ = sender.send_many(events);
+                    }
+                });
+            }
+
+            Propagation::Stop
+        });
+        overlay.add_controller(input_controller);
     }
 }
 
@@ -706,60 +480,13 @@ fn build_overlay(window: &Window) -> Overlay {
     overlay
 }
 
-/// The planes named by `n_planes`, in order.
-///
-/// A free function rather than an inherent method: the generated FFI client
-/// carries the struct definition but none of the provider crate's inherent
-/// impls, and this code is compiled against the client.
-#[cfg(target_os = "linux")]
-pub fn planes(export: &DmabufExport) -> impl Iterator<Item = &krun::DmabufPlane> {
-    let n_planes = (export.n_planes as usize).min(export.planes.len());
-    export.planes[..n_planes].iter()
-}
-
-#[cfg(target_os = "linux")]
-struct DmabufInner(DmabufExport);
-
-#[cfg(target_os = "linux")]
-impl Drop for DmabufInner {
-    fn drop(&mut self) {
-        for plane in planes(&self.0) {
-            unsafe { libc::close(plane.fd) };
-        }
-    }
-}
-
-#[cfg(target_os = "linux")]
-#[derive(Clone)]
-pub struct SharedDmabuf(Arc<DmabufInner>);
-
-#[cfg(target_os = "linux")]
-impl SharedDmabuf {
-    fn new(dmabuf_export: DmabufExport) -> Result<Self, DisplayBackendError> {
-        for plane in planes(&dmabuf_export) {
-            if plane.fd < 0 {
-                return Err(DisplayBackendError::InvalidParam);
-            }
-        }
-        Ok(Self(Arc::new(DmabufInner(dmabuf_export))))
-    }
-}
-
-#[cfg(target_os = "linux")]
-impl Deref for SharedDmabuf {
-    type Target = DmabufExport;
-    fn deref(&self) -> &Self::Target {
-        &self.0.0
-    }
-}
-
 pub struct DisplayWorker {
     app: Application,
     app_name: String,
-    rx: PollableChannelReciever<DisplayEvent>,
+    rx: PollableChannelReciever<FrameEvent>,
     resize: Arc<DisplayResize>,
     keyboard_event_tx: Option<EventSender>,
-    per_display_inputs: Vec<Vec<(PollableChannelSender<InputEvent>, DisplayInputOptions)>>,
+    touchscreens: Vec<Vec<TouchBinding>>,
     scanouts: RefCell<[Option<ScanoutWindow>; MAX_DISPLAYS]>,
     #[cfg(target_os = "linux")]
     imported_dmabufs: RefCell<HashMap<u32, SharedDmabuf>>,
@@ -769,10 +496,10 @@ impl DisplayWorker {
     pub fn new(
         app: Application,
         app_name: String,
-        rx: PollableChannelReciever<DisplayEvent>,
+        rx: PollableChannelReciever<FrameEvent>,
         resize: Arc<DisplayResize>,
         keyboard_event_tx: Option<EventSender>,
-        per_display_inputs: Vec<Vec<(PollableChannelSender<InputEvent>, DisplayInputOptions)>>,
+        touchscreens: Vec<Vec<TouchBinding>>,
     ) -> Self {
         Self {
             app,
@@ -780,7 +507,7 @@ impl DisplayWorker {
             rx,
             resize,
             keyboard_event_tx,
-            per_display_inputs,
+            touchscreens,
             scanouts: Default::default(),
             #[cfg(target_os = "linux")]
             imported_dmabufs: RefCell::new(HashMap::new()),
@@ -807,7 +534,7 @@ impl DisplayWorker {
             height as i32,
             format,
             self.keyboard_event_tx.clone(),
-            self.per_display_inputs
+            self.touchscreens
                 .get(scanout_id as usize)
                 .cloned()
                 .unwrap_or_default(),
@@ -823,7 +550,7 @@ impl DisplayWorker {
         let mut scanouts = self.scanouts.borrow_mut();
         while let Some(msg) = self.rx.try_recv().unwrap() {
             match msg {
-                DisplayEvent::ConfigureScanout {
+                FrameEvent::ConfigureScanout {
                     scanout_id,
                     display_width,
                     display_height,
@@ -835,7 +562,7 @@ impl DisplayWorker {
                         trace!(
                             "Update params of scanout {scanout_id}: width={width} height={height} format={format:?}"
                         );
-                        scanout.reconfigure(width as i32, height as i32, format);
+                        scanout.reconfigure(width as i32, height as i32, memory_format(format));
                     } else {
                         debug!(
                             "Enable scanout {scanout_id} width={width} height={height} format={format:?}"
@@ -844,137 +571,127 @@ impl DisplayWorker {
                             scanout_id,
                             (display_width, display_height),
                             (width, height),
-                            format,
+                            memory_format(format),
                         ));
                     }
                 }
-                DisplayEvent::DisableScanout { scanout_id } => {
+                FrameEvent::DisableScanout { scanout_id } => {
                     debug!("Disable scanout {scanout_id}");
                     scanouts[scanout_id as usize] = None;
                 }
-                DisplayEvent::UpdateScanout {
-                    scanout_id,
-                    buffer,
-                    rect,
-                } => {
-                    if let Some(scanout) = &mut scanouts[scanout_id as usize] {
-                        trace!("Update scanout {scanout_id}");
-                        scanout.update(buffer, rect);
+                FrameEvent::UpdateScanout(frame) => {
+                    if let Some(scanout) = &mut scanouts[frame.scanout_id as usize] {
+                        trace!("Update scanout {}", frame.scanout_id);
+                        let buffer = Bytes::from_owned(frame.pixels.to_vec());
+                        scanout.update(buffer, frame.damage);
                     } else {
-                        warn!("Attempted to update non-existent scanout: {scanout_id}");
+                        warn!(
+                            "Attempted to update non-existent scanout: {}",
+                            frame.scanout_id
+                        );
                     }
                 }
                 #[cfg(target_os = "linux")]
-                DisplayEvent::ImportDmabuf {
+                FrameEvent::ImportDmabuf {
                     dmabuf_id,
                     dmabuf_export,
-                } => {
-                    self.imported_dmabufs.borrow_mut().insert(
-                        dmabuf_id,
-                        SharedDmabuf::new(dmabuf_export).expect("invalid DMABUF FD"),
-                    );
-                }
+                } => match SharedDmabuf::new(dmabuf_export) {
+                    Ok(dmabuf) => {
+                        self.imported_dmabufs.borrow_mut().insert(dmabuf_id, dmabuf);
+                    }
+                    Err(error) => {
+                        warn!("Rejecting dmabuf {dmabuf_id}: {error}");
+                        // The producer believes the backend took the descriptors,
+                        // but a rejected import closes them instead.
+                        for plane in crate::dmabuf::planes(&dmabuf_export) {
+                            // SAFETY: the export is not imported, so nothing else
+                            // closes these descriptors.
+                            unsafe { libc::close(plane.fd) };
+                        }
+                    }
+                },
                 #[cfg(target_os = "linux")]
-                DisplayEvent::UnrefDmabuf { dmabuf_id } => {
+                FrameEvent::UnrefDmabuf { dmabuf_id } => {
                     self.imported_dmabufs.borrow_mut().remove(&dmabuf_id);
                 }
                 #[cfg(target_os = "linux")]
-                DisplayEvent::ConfigureScanoutDmabuf {
+                FrameEvent::ConfigureScanoutDmabuf {
                     scanout_id,
                     display_width,
                     display_height,
                     dmabuf_id,
                 } => {
-                    let dmabuf = self
-                        .imported_dmabufs
-                        .borrow()
-                        .get(&dmabuf_id)
-                        .cloned()
-                        .expect("DMABUF ID not found");
-
-                    // Create scanout window if it doesn't exist (DMABUF-only path)
-                    if scanouts[scanout_id as usize].is_none() {
-                        debug!(
-                            "Enable DMABUF scanout {scanout_id} width={} height={}",
-                            dmabuf.width, dmabuf.height
-                        );
-                        scanouts[scanout_id as usize] = Some(self.create_scanout(
-                            scanout_id,
-                            (display_width, display_height),
-                            (dmabuf.width, dmabuf.height),
-                            gtk::gdk::MemoryFormat::B8g8r8a8, // Default format, not used for DMABUF
-                        ));
-                    }
-
-                    if let Some(scanout) = &mut scanouts[scanout_id as usize] {
-                        scanout.set_current_dmabuf_id(dmabuf_id);
-                    } else {
-                        warn!(
-                            "Attempted to configure DMABUF on non-existent scanout: {scanout_id}"
-                        );
+                    let dmabuf = self.imported_dmabufs.borrow().get(&dmabuf_id).cloned();
+                    match dmabuf {
+                        Some(dmabuf) => {
+                            if scanouts[scanout_id as usize].is_none() {
+                                scanouts[scanout_id as usize] = Some(self.create_scanout(
+                                    scanout_id,
+                                    (display_width, display_height),
+                                    (dmabuf.width, dmabuf.height),
+                                    // A dmabuf scanout never uses the CPU format.
+                                    MemoryFormat::B8g8r8a8,
+                                ));
+                            }
+                            if let Some(scanout) = &mut scanouts[scanout_id as usize] {
+                                scanout.current_dmabuf_id = Some(dmabuf_id);
+                            }
+                        }
+                        None => warn!(
+                            "Attempted to configure scanout {scanout_id} with unknown dmabuf {dmabuf_id}"
+                        ),
                     }
                 }
                 #[cfg(target_os = "linux")]
-                DisplayEvent::UpdateScanoutDmabuf {
+                FrameEvent::UpdateScanoutDmabuf {
                     scanout_id,
-                    rect,
-                    response_tx,
+                    damage,
+                    response,
                 } => {
-                    if let Some(scanout) = &mut scanouts[scanout_id as usize] {
-                        if let Some(dmabuf_id) = scanout.get_current_dmabuf_id() {
-                            let dmabuf = self
-                                .imported_dmabufs
-                                .borrow()
-                                .get(&dmabuf_id)
-                                .cloned()
-                                .expect("DMABUF ID not found");
-
-                            let success = scanout.set_dmabuf(dmabuf, None, rect);
-
-                            if success {
-                                if let Some(old_id) = scanout.last_displayed_dmabuf_id
-                                    && old_id != dmabuf_id
-                                {
-                                    self.imported_dmabufs.borrow_mut().remove(&old_id);
+                    let success = match &mut scanouts[scanout_id as usize] {
+                        Some(scanout) => match scanout
+                            .current_dmabuf_id
+                            .and_then(|id| self.imported_dmabufs.borrow().get(&id).cloned())
+                        {
+                            Some(dmabuf) => {
+                                let success = scanout.set_dmabuf(dmabuf, damage);
+                                if success {
+                                    if let Some(previous) = scanout.last_displayed_dmabuf_id
+                                        && Some(previous) != scanout.current_dmabuf_id
+                                    {
+                                        self.imported_dmabufs.borrow_mut().remove(&previous);
+                                    }
+                                    scanout.last_displayed_dmabuf_id = scanout.current_dmabuf_id;
                                 }
-                                scanout.last_displayed_dmabuf_id = Some(dmabuf_id);
-                                if response_tx.send(true).is_err() {
-                                    warn!(
-                                        "Failed to send DMABUF update response: receiver dropped"
-                                    );
-                                }
-                            } else {
-                                if response_tx.send(false).is_err() {
-                                    warn!(
-                                        "Failed to send DMABUF update response: receiver dropped"
-                                    );
-                                }
+                                success
                             }
-                        } else {
-                            warn!("Attempted to update DMABUF scanout without a configured DMABUF");
-                            if response_tx.send(false).is_err() {
-                                warn!("Failed to send DMABUF update response: receiver dropped");
+                            None => {
+                                warn!("Update of scanout {scanout_id} without a dmabuf");
+                                false
                             }
+                        },
+                        None => {
+                            warn!("Update of non-existent dmabuf scanout {scanout_id}");
+                            false
                         }
-                    } else {
-                        warn!("Attempted to update non-existent DMABUF scanout: {scanout_id}");
-                        if response_tx.send(false).is_err() {
-                            warn!("Failed to send DMABUF update response: receiver dropped");
-                        }
+                    };
+                    if response.send(success).is_err() {
+                        warn!("The device stopped waiting for a dmabuf update");
                     }
                 }
             }
         }
     }
 
-    /// Run a GTK application in the current thread handling the krun_gtk_display events send over the channel.
-    /// The events are produces by the `DisplayBackend` which is hooked up into libkrun.
+    /// Runs a GTK application in the current thread, rendering the frame events
+    /// sent over the channel.
     pub fn run(
         app_name: String,
-        rx: PollableChannelReciever<DisplayEvent>,
+        rx: PollableChannelReciever<FrameEvent>,
         resize: Arc<DisplayResize>,
         keyboard_tx: Option<EventSender>,
-        per_display_inputs: Vec<Vec<(PollableChannelSender<InputEvent>, DisplayInputOptions)>>,
+        touchscreens: Vec<Vec<TouchBinding>>,
+        read_only: bool,
     ) {
         let app = Application::builder().build();
 
@@ -984,13 +701,19 @@ impl DisplayWorker {
         let _app_hold = app.hold();
         let rx_fd = rx.as_raw_fd();
 
+        let (keyboard_tx, touchscreens) = if read_only {
+            (None, Vec::new())
+        } else {
+            (keyboard_tx, touchscreens)
+        };
+
         let display_worker = Rc::new(DisplayWorker::new(
             app.clone(),
             app_name,
             rx,
             resize,
             keyboard_tx,
-            per_display_inputs,
+            touchscreens,
         ));
         app.connect_activate(move |_app| {
             let display_worker = display_worker.clone();
@@ -1075,42 +798,11 @@ mod tests {
     }
 
     #[test]
-    fn maps_signed_touchscreen_coordinates() {
-        let area = TouchArea {
-            x: Axis {
-                min: -100,
-                max: 100,
-                ..Default::default()
-            },
-            y: Axis {
-                min: -200,
-                max: -100,
-                ..Default::default()
-            },
-        };
-
-        assert_eq!(
-            TouchEventSequencedSender::map_position(area, (0.25, 0.75)),
-            (-50, -125)
-        );
-        assert_eq!(
-            TouchEventSequencedSender::map_position(area, (-0.01, 1.01)),
-            (-100, -100)
-        );
-    }
-
-    #[test]
-    fn maps_full_signed_axis_range() {
-        let axis = Axis {
-            min: i32::MIN,
-            max: i32::MAX,
-            ..Default::default()
-        };
-        let area = TouchArea { x: axis, y: axis };
-
-        assert_eq!(
-            TouchEventSequencedSender::map_position(area, (0.0, 1.0)),
-            (i32::MIN, i32::MAX)
-        );
+    fn maps_gtk_keycodes_by_the_eight_code_offset() {
+        // KEY_A is 30, so GTK reports 38 for the same physical key.
+        assert_eq!(gtk_keycode_to_linux(30 + 8), 30);
+        assert_eq!(gtk_keycode_to_linux(4), 0);
+        // A key outside the advertised set maps to nothing, not to a guess.
+        assert_eq!(gtk_keycode_to_linux(0xffff), 0);
     }
 }
