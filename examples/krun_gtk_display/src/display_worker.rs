@@ -39,11 +39,13 @@ struct ScanoutWindow {
     height: i32,
     format: MemoryFormat,
     scanout_paintable: ScanoutPaintable,
-    /// A scanout the guest disabled but may re-enable.
+    /// Set right before our own teardown so closing does not prompt the user.
+    tearing_down: Rc<std::cell::Cell<bool>>,
+    /// Whether the guest currently has this scanout enabled.
     ///
-    /// The window is hidden rather than destroyed: the guest disables and
-    /// re-creates a scanout on every resize, and destroying the window each time
-    /// makes it flash in and out of existence.
+    /// Informational only: the window stays mapped and keeps its last frame
+    /// while the guest cycles the scanout, because the guest does that on every
+    /// resize and remapping a window makes the compositor re-place it.
     enabled: bool,
     #[cfg(target_os = "linux")]
     current_dmabuf_id: Option<u32>,
@@ -72,8 +74,18 @@ impl ScanoutWindow {
             .titlebar(&header_bar)
             .build();
 
-        window.connect_close_request(|window| {
-            let dialog = AlertDialog::builder()
+        // Set just before our own teardown, so close() does not prompt the user.
+        let tearing_down = Rc::new(std::cell::Cell::new(false));
+
+        window.connect_close_request(glib::clone!(
+            #[strong]
+            tearing_down,
+            move |window| {
+                // Our own teardown closes the window; only a user close asks.
+                if tearing_down.get() {
+                    return Propagation::Proceed;
+                }
+                let dialog = AlertDialog::builder()
                 .buttons(["Kill VM", "Only close the window", "Cancel"].as_ref())
                 .default_button(0)
                 .cancel_button(2)
@@ -82,26 +94,27 @@ impl ScanoutWindow {
                 .detail("WARNING: Killing the VM may lead to loss of data or corruption of the VM image.\n\n\
                 If you only close the window the VM will keep running and rendering the display in the background.")
                 .build();
-            dialog.choose(Some(window), None::<&Cancellable>, glib::clone!(
-                #[strong]
-                window,
-                move |b| match b {
-                    Ok(0) => {
-                        // SAFETY: Safe because we are terminating the process anyway.
-                        // Currently, libkrun also uses _exit on normal VM exit, so we mimic that
-                        // behavior here.
-                        unsafe { libc::_exit(125) }
+                dialog.choose(Some(window), None::<&Cancellable>, glib::clone!(
+                    #[strong]
+                    window,
+                    move |b| match b {
+                        Ok(0) => {
+                            // SAFETY: Safe because we are terminating the process anyway.
+                            // Currently, libkrun also uses _exit on normal VM exit, so we mimic
+                            // that behavior here.
+                            unsafe { libc::_exit(125) }
+                        }
+                        Ok(1) => {
+                            window.set_visible(false);
+                        },
+                        Ok(2) => (),
+                        Ok(_) => unreachable!("Unknown action"),
+                        Err(e) => panic!("Failed to select option: {e}"),
                     }
-                    Ok(1) => {
-                        window.set_visible(false);
-                    },
-                    Ok(2) => (),
-                    Ok(_) => unreachable!("Unknown action"),
-                    Err(e) => panic!("Failed to select option: {e}"),
-                }
-            ));
-            Propagation::Stop
-        });
+                ));
+                Propagation::Stop
+            }
+        ));
 
         window.add_action_entries([
             ActionEntry::builder("fullscreen")
@@ -136,7 +149,7 @@ impl ScanoutWindow {
         });
         overlay.add_overlay(&resize_area);
         window.set_child(Some(&overlay));
-        window.set_visible(true);
+        window.present();
 
         if let Some(keyboard_event_tx) = keyboard_event_tx {
             picture.set_focusable(true);
@@ -153,6 +166,7 @@ impl ScanoutWindow {
             height,
             format,
             scanout_paintable,
+            tearing_down,
             enabled: true,
             #[cfg(target_os = "linux")]
             current_dmabuf_id: None,
@@ -167,17 +181,20 @@ impl ScanoutWindow {
         self.format = format;
     }
 
-    /// Shows or hides the window without destroying it.
+    /// Records that the guest disabled or re-enabled the scanout.
+    ///
+    /// The window itself is left alone: the guest disables and re-creates a
+    /// scanout on every resize, and unmapping the window makes the compositor
+    /// re-place it, so it jumps to the middle of the screen. The last frame
+    /// stays on screen until a new one arrives.
     fn set_enabled(&mut self, enabled: bool) {
-        if self.enabled == enabled {
-            return;
+        if self.enabled != enabled {
+            debug!(
+                "Scanout {}",
+                if enabled { "re-enabled" } else { "disabled" }
+            );
         }
         self.enabled = enabled;
-        debug!(
-            "Scanout window {:?}",
-            if enabled { "re-enabled" } else { "hidden" }
-        );
-        self.window.set_visible(enabled);
     }
 
     /// Renders a frame, sizing the paintable from the frame itself.
@@ -203,7 +220,10 @@ impl ScanoutWindow {
 
 impl Drop for ScanoutWindow {
     fn drop(&mut self) {
-        self.window.destroy();
+        // close() runs the window's teardown; destroy() would bypass it.
+        // The flag stops the close handler prompting the user.
+        self.tearing_down.set(true);
+        self.window.close();
     }
 }
 
@@ -871,15 +891,19 @@ mod tests {
             let first = first.expect("a window after the first configure");
 
             // A resize makes the guest disable and re-create the scanout. The
-            // window must survive that, or it flashes in and out of existence.
+            // window must stay mapped throughout: unmapping it makes the
+            // compositor re-place it, and destroying it would flash.
             tx.send(FrameEvent::DisableScanout { scanout_id: 0 })
                 .unwrap();
             worker.handle_event();
             {
                 let scanouts = worker.scanouts.borrow();
                 let scanout = scanouts[0].as_ref().expect("the window survives a disable");
-                assert!(!scanout.enabled, "a disabled scanout hides its window");
-                assert!(!scanout.window.is_visible(), "the window is hidden");
+                assert!(!scanout.enabled, "the scanout is recorded as disabled");
+                assert!(
+                    scanout.window.is_visible(),
+                    "a disabled scanout keeps its window mapped"
+                );
             }
 
             tx.send(configure(800, 600)).unwrap();
@@ -889,11 +913,12 @@ mod tests {
                 let scanout = scanouts[0]
                     .as_ref()
                     .expect("the window survives a reconfigure");
-                assert!(scanout.enabled, "a reconfigured scanout shows its window");
+                assert!(scanout.enabled, "the scanout is recorded as enabled");
                 assert!(
                     scanout.window == first,
                     "the same window is reused, not recreated"
                 );
+                assert!(scanout.window.is_visible(), "the window is still mapped");
                 assert_eq!((scanout.width, scanout.height), (800, 600));
             }
         });
