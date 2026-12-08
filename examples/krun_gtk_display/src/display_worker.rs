@@ -7,7 +7,7 @@ use gtk::{
     AlertDialog, Align, Application, ApplicationWindow, Button, DrawingArea, EventControllerKey,
     EventControllerLegacy, EventControllerMotion, HeaderBar, Overlay, Picture, Revealer,
     RevealerTransitionType, Widget, Window,
-    gdk::{self, EventSequence, EventType, MemoryFormat, ModifierType, TouchEvent},
+    gdk::{self, EventSequence, EventType, MemoryFormat, TouchEvent},
     gio::ActionEntry,
     gio::Cancellable,
     glib::{
@@ -405,7 +405,9 @@ fn attach_touchscreens(picture: &Picture, overlay: &Overlay, touchscreens: Vec<T
                 )
             } else if let Some(event) = event.downcast_ref::<gdk::ButtonEvent>()
                 && pressed_by_mouse
-                && event.modifier_state().contains(ModifierType::BUTTON1_MASK)
+                // A button press does not carry BUTTON1_MASK for the button it
+                // is pressing, so the modifier state cannot select the button.
+                && event.button() == gdk::BUTTON_PRIMARY
             {
                 let state = match event.event_type() {
                     EventType::ButtonPress => TouchState::Begin,
