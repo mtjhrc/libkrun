@@ -720,6 +720,7 @@ dependencies = [
  "libkrun-via-cdylib",
  "log",
  "regex",
+ "vm_agent",
  "vm_backend",
 ]
 
