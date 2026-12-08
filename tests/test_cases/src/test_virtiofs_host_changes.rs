@@ -76,11 +76,7 @@ mod host {
             thread::spawn(move || run(listener, &shared_clone));
 
             let init_config = build_init_config(&test_setup.test_case, &[]);
-            let stdin = std::io::stdin();
-            let stdout = std::io::stdout();
-            let stderr = std::io::stderr();
-            let (mut devices, payload) =
-                setup_standard_devices(&test_setup, &init_config, &stdin, &stdout, &stderr)?;
+            let (mut devices, payload) = setup_standard_devices(&test_setup, &init_config)?;
 
             let mut fs_dev = krun::FsDevice::new(TAG, shared.to_str().unwrap())
                 .map_err(|e| anyhow::anyhow!("FsDevice::new: {e:?}"))?;

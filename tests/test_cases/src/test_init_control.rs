@@ -116,19 +116,10 @@ mod host {
                 .control_socket(control_sock.to_str().unwrap())
                 .build();
 
-            let stdin = std::io::stdin();
-            let stdout = std::io::stdout();
-            let stderr = std::io::stderr();
             let mut vsock = krun::VsockDevice::new(3, krun::TsiFlags::empty())
                 .map_err(|e| anyhow::anyhow!("VsockDevice: {e:?}"))?;
-            let (mut devices, payload) = setup_standard_devices_with_vsock(
-                &test_setup,
-                &init_config,
-                &stdin,
-                &stdout,
-                &stderr,
-                &mut vsock,
-            )?;
+            let (mut devices, payload) =
+                setup_standard_devices_with_vsock(&test_setup, &init_config, &mut vsock)?;
             devices.add(vsock);
 
             let test_case = test_setup.test_case.clone();

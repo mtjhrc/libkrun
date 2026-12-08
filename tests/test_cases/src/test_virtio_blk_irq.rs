@@ -30,12 +30,8 @@ mod host {
             let disk_path = test_setup.tmp_dir.join("disk.raw");
             File::create(&disk_path)?.set_len(DISK_SIZE)?;
 
-            let stdin = std::io::stdin();
-            let stdout = std::io::stdout();
-            let stderr = std::io::stderr();
             let init_config = build_init_config(&test_setup.test_case, &[]);
-            let (mut devices, payload) =
-                setup_standard_devices(&test_setup, &init_config, &stdin, &stdout, &stderr)?;
+            let (mut devices, payload) = setup_standard_devices(&test_setup, &init_config)?;
             devices.add(
                 krun::BlockDevice::new("vda", disk_path.to_str().unwrap(), krun::DiskFormat::Raw)
                     .map_err(|e| anyhow::anyhow!("BlockDevice: {e:?}"))?,

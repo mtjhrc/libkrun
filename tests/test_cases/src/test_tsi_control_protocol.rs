@@ -11,7 +11,7 @@ mod host {
     use crate::{ShouldRun, Test, TestOutcome, TestSetup};
     #[cfg(feature = "dynamic-linking")]
     use krun::{DeviceManager, ffi::Symbol};
-    use std::{env, io};
+    use std::env;
     #[cfg(target_os = "linux")]
     use std::{os::unix::net::UnixDatagram, thread, time::Duration};
 
@@ -88,9 +88,7 @@ mod host {
             };
             let vars: Vec<_> = guest_env.iter().map(String::as_str).collect();
             let config = build_init_config(&setup.test_case, &vars);
-            let (stdin, stdout, stderr) = (io::stdin(), io::stdout(), io::stderr());
-            let (mut devices, payload) =
-                setup_standard_devices(&setup, &config, &stdin, &stdout, &stderr)?;
+            let (mut devices, payload) = setup_standard_devices(&setup, &config)?;
             let mut flags = krun::TsiFlags::HIJACK_INET;
             if cfg!(target_os = "linux") {
                 flags |= krun::TsiFlags::HIJACK_UNIX;

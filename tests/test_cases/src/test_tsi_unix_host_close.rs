@@ -120,11 +120,7 @@ mod host {
 
             let socket_env = format!("TSI_SOCKET={}", sock_path.display());
             let init_config = build_init_config(&test_setup.test_case, &[&socket_env]);
-            let stdin = std::io::stdin();
-            let stdout = std::io::stdout();
-            let stderr = std::io::stderr();
-            let (mut devices, payload) =
-                setup_standard_devices(&test_setup, &init_config, &stdin, &stdout, &stderr)?;
+            let (mut devices, payload) = setup_standard_devices(&test_setup, &init_config)?;
             devices.add(
                 krun::VsockDevice::new(3, krun::TsiFlags::HIJACK_UNIX)
                     .map_err(|e| anyhow::anyhow!("VsockDevice: {e:?}"))?,

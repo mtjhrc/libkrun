@@ -1,7 +1,7 @@
 //! Common utilities used by multiple tests.
 
 use std::fs::{self, create_dir};
-use std::os::fd::AsFd;
+use std::os::fd::BorrowedFd;
 use std::path::{Path, PathBuf};
 
 use anyhow::Context;
@@ -38,9 +38,19 @@ pub fn build_init_config(test_case: &str, guest_env: &[&str]) -> krun_init::Conf
         .build()
 }
 
-/// Sets up the root filesystem, builds a VM, and enters it.
-pub fn setup_and_run(num_cpus: u8, ram_mib: u32, test_setup: TestSetup) -> anyhow::Result<()> {
-    setup_and_run_with_env(num_cpus, ram_mib, test_setup, &[])
+pub fn stdio_fds() -> (
+    BorrowedFd<'static>,
+    BorrowedFd<'static>,
+    BorrowedFd<'static>,
+) {
+    // SAFETY: Standard fds 0-2 stay open for the lifetime of the test process.
+    unsafe {
+        (
+            BorrowedFd::borrow_raw(nix::libc::STDIN_FILENO),
+            BorrowedFd::borrow_raw(nix::libc::STDOUT_FILENO),
+            BorrowedFd::borrow_raw(nix::libc::STDERR_FILENO),
+        )
+    }
 }
 
 /// Initialize libkrun logging.
@@ -55,24 +65,15 @@ pub fn init_krun() -> anyhow::Result<()> {
     Ok(())
 }
 
-pub fn setup_and_run_with_env(
-    num_cpus: u8,
-    ram_mib: u32,
-    test_setup: TestSetup,
-    guest_env: &[&str],
+/// Sets up the rootfs and standard devices on `builder`, and runs the VM.
+pub fn setup_and_run<'a>(
+    builder: krun::VmmBuilder<'a>,
+    init_config: &'a krun_init::Config,
+    test_setup: &TestSetup,
 ) -> anyhow::Result<()> {
-    let stdin = std::io::stdin();
-    let stdout = std::io::stdout();
-    let stderr = std::io::stderr();
-    let init_config = init_config_builder(&test_setup, guest_env).build();
-    let (devices, payload) =
-        setup_standard_devices(&test_setup, &init_config, &stdin, &stdout, &stderr)?;
+    let (devices, payload) = setup_standard_devices(test_setup, init_config)?;
 
-    let vmm = krun::VmmBuilder::new()
-        .vcpus(num_cpus)
-        .map_err(|e| anyhow::anyhow!("vcpus: {e:?}"))?
-        .ram_mib(ram_mib)
-        .map_err(|e| anyhow::anyhow!("ram_mib: {e:?}"))?
+    let vmm = builder
         .payload(payload)
         .devices(devices)
         .build()
@@ -82,9 +83,6 @@ pub fn setup_and_run_with_env(
     unreachable!()
 }
 
-/// Set up the standard test VM: rootfs + init config + console + balloon + rng.
-/// Returns a device manager and payload ready for the test to add extra devices
-/// (vsock, block, net, etc.) before passing to `build_and_run()`.
 /// Create a base init config builder for the given test case.
 pub fn init_config_builder(test_setup: &TestSetup, guest_env: &[&str]) -> krun_init::Builder {
     krun_init::Config::builder()
@@ -93,48 +91,28 @@ pub fn init_config_builder(test_setup: &TestSetup, guest_env: &[&str]) -> krun_i
         .env(guest_env)
 }
 
+/// Set up the standard test VM: rootfs + init config + console + balloon + rng.
 pub fn setup_standard_devices<'a>(
-    test_setup: &'a TestSetup,
+    test_setup: &TestSetup,
     init_config: &'a krun_init::Config,
-    stdin: &'a std::io::Stdin,
-    stdout: &'a std::io::Stdout,
-    stderr: &'a std::io::Stderr,
 ) -> anyhow::Result<(krun::MmioDeviceManager<'a>, krun::Payload)> {
-    setup_standard_devices_from(test_setup, init_config, stdin, stdout, stderr)
-}
-
-/// Build standard devices from a pre-configured init config builder.
-/// Caller can customize the builder (e.g. `.dhcp(true)`) before passing it.
-pub fn setup_standard_devices_from<'a>(
-    test_setup: &'a TestSetup,
-    init_config: &'a krun_init::Config,
-    stdin: &'a std::io::Stdin,
-    stdout: &'a std::io::Stdout,
-    stderr: &'a std::io::Stderr,
-) -> anyhow::Result<(krun::MmioDeviceManager<'a>, krun::Payload)> {
-    setup_standard_devices_inner(test_setup, init_config, stdin, stdout, stderr, None)
+    setup_standard_devices_inner(test_setup, init_config, None)
 }
 
 /// Like `setup_standard_devices`, for an init config with a control socket:
 /// the config is applied together with `vsock`, which gets the port mapping.
 /// The caller still adds `vsock` to the returned device manager.
 pub fn setup_standard_devices_with_vsock<'a>(
-    test_setup: &'a TestSetup,
+    test_setup: &TestSetup,
     init_config: &'a krun_init::Config,
-    stdin: &'a std::io::Stdin,
-    stdout: &'a std::io::Stdout,
-    stderr: &'a std::io::Stderr,
     vsock: &mut krun::VsockDevice,
 ) -> anyhow::Result<(krun::MmioDeviceManager<'a>, krun::Payload)> {
-    setup_standard_devices_inner(test_setup, init_config, stdin, stdout, stderr, Some(vsock))
+    setup_standard_devices_inner(test_setup, init_config, Some(vsock))
 }
 
 fn setup_standard_devices_inner<'a>(
-    test_setup: &'a TestSetup,
+    test_setup: &TestSetup,
     init_config: &'a krun_init::Config,
-    stdin: &'a std::io::Stdin,
-    stdout: &'a std::io::Stdout,
-    stderr: &'a std::io::Stderr,
     vsock: Option<&mut krun::VsockDevice>,
 ) -> anyhow::Result<(krun::MmioDeviceManager<'a>, krun::Payload)> {
     let root_dir = setup_rootfs(test_setup)?;
@@ -154,13 +132,10 @@ fn setup_standard_devices_inner<'a>(
     }
     rootfs.set_overlay(overlay);
 
+    let (stdin, stdout, stderr) = stdio_fds();
     let mut console_builder = krun::ConsoleDevice::builder();
     console_builder
-        .add_default_console(
-            Some(stdin.as_fd()),
-            Some(stdout.as_fd()),
-            Some(stderr.as_fd()),
-        )
+        .add_default_console(Some(stdin), Some(stdout), Some(stderr))
         .map_err(|e| anyhow::anyhow!("add_default_console: {e:?}"))?;
     let console = console_builder
         .build()
@@ -183,16 +158,10 @@ pub fn build_and_run<'a>(
     rootfs: krun::FsDevice<'a>,
     payload: krun::Payload,
 ) -> anyhow::Result<()> {
-    let stdin = std::io::stdin();
-    let stdout = std::io::stdout();
-    let stderr = std::io::stderr();
+    let (stdin, stdout, stderr) = stdio_fds();
     let mut console_builder = krun::ConsoleDevice::builder();
     console_builder
-        .add_default_console(
-            Some(stdin.as_fd()),
-            Some(stdout.as_fd()),
-            Some(stderr.as_fd()),
-        )
+        .add_default_console(Some(stdin), Some(stdout), Some(stderr))
         .map_err(|e| anyhow::anyhow!("add_default_console: {e:?}"))?;
     let console = console_builder
         .build()

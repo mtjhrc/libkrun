@@ -5,7 +5,7 @@ pub struct TestPjdfstest;
 #[host]
 mod host {
     use super::*;
-    use crate::common::setup_and_run_with_env;
+    use crate::common::{init_config_builder, setup_and_run};
     use crate::{ShouldRun, Test, TestOutcome, TestSetup};
 
     use macros::env_or_default;
@@ -49,7 +49,13 @@ mod host {
                 "Linux"
             };
             let host_os_env = format!("PJDFSTEST_HOST_OS={host_os}");
-            setup_and_run_with_env(2, 1024, test_setup, &[host_os_env.as_str()])
+            let builder = krun::VmmBuilder::new()
+                .vcpus(2)
+                .map_err(|e| anyhow::anyhow!("vcpus: {e:?}"))?
+                .ram_mib(1024)
+                .map_err(|e| anyhow::anyhow!("ram_mib: {e:?}"))?;
+            let init_config = init_config_builder(&test_setup, &[host_os_env.as_str()]).build();
+            setup_and_run(builder, &init_config, &test_setup)
         }
 
         fn check(self: Box<Self>, stdout: Vec<u8>, _test_setup: TestSetup) -> TestOutcome {

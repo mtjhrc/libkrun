@@ -106,7 +106,7 @@ mod host {
     use krun::DeviceManager;
     use std::env;
     use std::fs;
-    use std::io::{self, ErrorKind, Read, Write};
+    use std::io::{ErrorKind, Read, Write};
     use std::net::{TcpListener, TcpStream, UdpSocket};
     use std::path::Path;
     use std::process::Stdio;
@@ -817,9 +817,7 @@ mod host {
                 guest_env.push("TSI_APP_PING_COLLIDING_IDS=1");
             }
             let config = build_init_config(&setup.test_case, &guest_env);
-            let (stdin, stdout, stderr) = (io::stdin(), io::stdout(), io::stderr());
-            let (mut devices, payload) =
-                setup_standard_devices(&setup, &config, &stdin, &stdout, &stderr)?;
+            let (mut devices, payload) = setup_standard_devices(&setup, &config)?;
             let mut flags = krun::TsiFlags::HIJACK_INET;
             if env::var_os("KRUN_TEST_TSI_TCP_PUBLICATION_STRICT").is_some() {
                 flags |= krun::TsiFlags::FAIL_ON_TCP_PUBLICATION_ERROR;

@@ -8,9 +8,7 @@ mod host {
     #[cfg(feature = "dynamic-linking")]
     use krun::DeviceManager;
 
-    use std::os::fd::AsFd;
-
-    use crate::common::{build_init_config, setup_rootfs};
+    use crate::common::{build_init_config, setup_rootfs, stdio_fds};
     use crate::{Test, TestSetup};
 
     impl Test for TestVirtioPci {
@@ -27,16 +25,10 @@ mod host {
                 .map_err(|err| anyhow::anyhow!("Config::apply: {err}"))?;
             rootfs.set_overlay(overlay);
 
-            let stdin = std::io::stdin();
-            let stdout = std::io::stdout();
-            let stderr = std::io::stderr();
+            let (stdin, stdout, stderr) = stdio_fds();
             let mut console_builder = krun::ConsoleDevice::builder();
             console_builder
-                .add_default_console(
-                    Some(stdin.as_fd()),
-                    Some(stdout.as_fd()),
-                    Some(stderr.as_fd()),
-                )
+                .add_default_console(Some(stdin), Some(stdout), Some(stderr))
                 .map_err(|err| anyhow::anyhow!("add_default_console: {err:?}"))?;
             let console = console_builder
                 .build()

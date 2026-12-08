@@ -33,11 +33,7 @@ mod host {
             thread::spawn(move || self.tcp_tester.run_server(listener));
 
             let init_config = build_init_config(&test_setup.test_case, &[]);
-            let stdin = std::io::stdin();
-            let stdout = std::io::stdout();
-            let stderr = std::io::stderr();
-            let (mut devices, payload) =
-                setup_standard_devices(&test_setup, &init_config, &stdin, &stdout, &stderr)?;
+            let (mut devices, payload) = setup_standard_devices(&test_setup, &init_config)?;
             devices.add(
                 krun::VsockDevice::new(3, krun::TsiFlags::HIJACK_INET)
                     .map_err(|e| anyhow::anyhow!("VsockDevice: {e:?}"))?,

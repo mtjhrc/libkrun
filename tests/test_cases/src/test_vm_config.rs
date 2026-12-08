@@ -9,12 +9,18 @@ pub struct TestVmConfig {
 mod host {
     use super::*;
 
-    use crate::common::setup_and_run;
+    use crate::common::{init_config_builder, setup_and_run};
     use crate::{Test, TestSetup};
 
     impl Test for TestVmConfig {
         fn start_vm(self: Box<Self>, test_setup: TestSetup) -> anyhow::Result<()> {
-            setup_and_run(self.num_cpus, self.ram_mib, test_setup)
+            let builder = krun::VmmBuilder::new()
+                .vcpus(self.num_cpus)
+                .map_err(|e| anyhow::anyhow!("vcpus: {e:?}"))?
+                .ram_mib(self.ram_mib)
+                .map_err(|e| anyhow::anyhow!("ram_mib: {e:?}"))?;
+            let init_config = init_config_builder(&test_setup, &[]).build();
+            setup_and_run(builder, &init_config, &test_setup)
         }
     }
 }

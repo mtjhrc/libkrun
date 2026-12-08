@@ -119,11 +119,7 @@ mod host {
             thread::spawn(move || run(control_listener, &accept_sock_clone, connect_listener));
 
             let init_config = build_init_config(&test_setup.test_case, &[]);
-            let stdin = std::io::stdin();
-            let stdout = std::io::stdout();
-            let stderr = std::io::stderr();
-            let (mut devices, payload) =
-                setup_standard_devices(&test_setup, &init_config, &stdin, &stdout, &stderr)?;
+            let (mut devices, payload) = setup_standard_devices(&test_setup, &init_config)?;
             let mut vsock = krun::VsockDevice::new(3, krun::TsiFlags::empty())
                 .map_err(|e| anyhow::anyhow!("VsockDevice: {e:?}"))?;
             vsock.add_unix_port(CONTROL_PORT, control_sock.to_str().unwrap(), false);

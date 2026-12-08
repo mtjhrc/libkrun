@@ -110,7 +110,7 @@ pub struct TestTapRenew;
 #[host]
 mod host {
     use super::*;
-    use crate::common::{init_config_builder, setup_standard_devices_from};
+    use crate::common::{init_config_builder, setup_standard_devices};
     use crate::{Test, TestOutcome, TestSetup};
     #[cfg(feature = "dynamic-linking")]
     use krun::{DeviceManager, ffi::Symbol};
@@ -144,11 +144,7 @@ mod host {
             thread::spawn(move || tcp_tester.run_server(listener));
 
             let init_config = init_config_builder(&test_setup, &[]).dhcp(true).build();
-            let stdin = std::io::stdin();
-            let stdout = std::io::stdout();
-            let stderr = std::io::stderr();
-            let (mut devices, payload) =
-                setup_standard_devices_from(&test_setup, &init_config, &stdin, &stdout, &stderr)?;
+            let (mut devices, payload) = setup_standard_devices(&test_setup, &init_config)?;
 
             let net_device = (self.setup_backend)(&test_setup)?;
             devices.add(net_device);
@@ -202,11 +198,7 @@ mod host {
                 .dhcp(true)
                 .dhcp_renew(true)
                 .build();
-            let stdin = std::io::stdin();
-            let stdout = std::io::stdout();
-            let stderr = std::io::stderr();
-            let (mut devices, payload) =
-                setup_standard_devices_from(&test_setup, &init_config, &stdin, &stdout, &stderr)?;
+            let (mut devices, payload) = setup_standard_devices(&test_setup, &init_config)?;
 
             devices.add(tap::setup_renew_backend(&test_setup)?);
 

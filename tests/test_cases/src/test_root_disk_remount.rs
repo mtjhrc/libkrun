@@ -15,9 +15,9 @@ mod host {
     #[cfg(feature = "dynamic-linking")]
     use krun::{DeviceManager, ffi::Symbol};
 
-    use std::os::fd::AsFd;
     use std::process::Command;
 
+    use crate::common::stdio_fds;
     use crate::{ShouldRun, Test, TestSetup};
 
     fn create_disk_image(guest_agent_path: &str, output_path: &str) {
@@ -86,16 +86,10 @@ mod host {
             let block = krun::BlockDevice::new("vda", &disk_path, krun::DiskFormat::Raw)
                 .map_err(|e| anyhow::anyhow!("BlockDevice: {e:?}"))?;
 
-            let stdin = std::io::stdin();
-            let stdout = std::io::stdout();
-            let stderr = std::io::stderr();
+            let (stdin, stdout, stderr) = stdio_fds();
             let mut console_builder = krun::ConsoleDevice::builder();
             console_builder
-                .add_default_console(
-                    Some(stdin.as_fd()),
-                    Some(stdout.as_fd()),
-                    Some(stderr.as_fd()),
-                )
+                .add_default_console(Some(stdin), Some(stdout), Some(stderr))
                 .map_err(|e| anyhow::anyhow!("add_default_console: {e:?}"))?;
             let console = console_builder
                 .build()

@@ -42,10 +42,9 @@ mod host {
     const GAP_MS: u64 = 1_500;
     const IDEM_GAP_MS: u64 = 200;
 
-    use std::os::fd::AsFd;
     use std::time::Duration;
 
-    use crate::common::{build_init_config, setup_rootfs};
+    use crate::common::{build_init_config, setup_rootfs, stdio_fds};
     use crate::{ShouldRun, Test, TestOutcome, TestSetup};
 
     fn sleep_ms(ms: u64) {
@@ -80,16 +79,10 @@ mod host {
             #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
             payload.append_cmdline("clocksource=kvm-clock");
 
-            let stdin = std::io::stdin();
-            let stdout = std::io::stdout();
-            let stderr = std::io::stderr();
+            let (stdin, stdout, stderr) = stdio_fds();
             let mut console_builder = krun::ConsoleDevice::builder();
             console_builder
-                .add_default_console(
-                    Some(stdin.as_fd()),
-                    Some(stdout.as_fd()),
-                    Some(stderr.as_fd()),
-                )
+                .add_default_console(Some(stdin), Some(stdout), Some(stderr))
                 .map_err(|e| anyhow::anyhow!("add_default_console: {e:?}"))?;
             let console = console_builder
                 .build()

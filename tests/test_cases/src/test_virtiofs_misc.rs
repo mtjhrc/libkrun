@@ -12,7 +12,7 @@ const HOST_OWNED_FILE: &str = "host_owned_file";
 mod host {
     use super::*;
 
-    use crate::common::setup_and_run_with_env;
+    use crate::common::{init_config_builder, setup_and_run};
     use crate::{Test, TestOutcome, TestSetup};
     use std::io::Read;
     use std::os::unix::ffi::OsStrExt;
@@ -28,7 +28,13 @@ mod host {
             if std::env::var_os("KRUN_NO_UNSHARE").is_some() {
                 guest_env.push("KRUN_NO_UNSHARE=1");
             }
-            setup_and_run_with_env(1, 1024, test_setup, &guest_env)
+            let builder = krun::VmmBuilder::new()
+                .vcpus(1)
+                .map_err(|e| anyhow::anyhow!("vcpus: {e:?}"))?
+                .ram_mib(1024)
+                .map_err(|e| anyhow::anyhow!("ram_mib: {e:?}"))?;
+            let init_config = init_config_builder(&test_setup, &guest_env).build();
+            setup_and_run(builder, &init_config, &test_setup)
         }
 
         fn check(self: Box<Self>, stdout: Vec<u8>, test_setup: TestSetup) -> TestOutcome {

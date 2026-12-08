@@ -23,12 +23,8 @@ mod host {
         }
 
         fn start_vm(self: Box<Self>, test_setup: TestSetup) -> anyhow::Result<()> {
-            let stdin = std::io::stdin();
-            let stdout = std::io::stdout();
-            let stderr = std::io::stderr();
             let init_config = init_config_builder(&test_setup, &[]).build();
-            let (mut devices, payload) =
-                setup_standard_devices(&test_setup, &init_config, &stdin, &stdout, &stderr)?;
+            let (mut devices, payload) = setup_standard_devices(&test_setup, &init_config)?;
             if self.enabled {
                 devices
                     .add(krun::RtcDevice::new().map_err(|e| anyhow::anyhow!("RtcDevice: {e:?}"))?);

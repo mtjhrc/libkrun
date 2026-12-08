@@ -41,7 +41,7 @@ mod host {
     };
     use std::env;
     use std::fs;
-    use std::io::{self, Read, Write};
+    use std::io::{Read, Write};
     use std::net::Shutdown;
     use std::net::{SocketAddr, TcpListener, TcpStream, UdpSocket};
     use std::os::fd::{AsRawFd, OwnedFd};
@@ -243,9 +243,7 @@ mod host {
             });
             let environment: Vec<_> = values.iter().map(String::as_str).collect();
             let config = build_init_config(&setup.test_case, &environment);
-            let (stdin, stdout, stderr) = (io::stdin(), io::stdout(), io::stderr());
-            let (mut devices, payload) =
-                setup_standard_devices(&setup, &config, &stdin, &stdout, &stderr)?;
+            let (mut devices, payload) = setup_standard_devices(&setup, &config)?;
             let mut flags = krun::TsiFlags::HIJACK_INET;
             if env::var_os("KRUN_TEST_TSI_TCP_PUBLICATION_STRICT").is_some() {
                 flags |= krun::TsiFlags::FAIL_ON_TCP_PUBLICATION_ERROR;
