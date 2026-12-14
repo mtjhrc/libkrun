@@ -9,21 +9,14 @@ use vm_memory::{GuestAddress, GuestMemoryMmap, GuestRegionMmap};
 #[allow(unused)]
 #[derive(Debug)]
 pub enum Error {
-    #[cfg(feature = "gpu")]
-    DuplicatedGpuRegion,
     OutOfSpace,
     Mapping(FromRangesError),
 }
 
 pub struct ShmManager {
-    #[allow(unused)]
     next_guest_addr: u64,
-    #[allow(unused)]
     page_size: usize,
-    fs_regions: BTreeMap<usize, Arc<GuestRegionMmap>>,
-    gpu_region: Option<Arc<GuestRegionMmap>>,
-    #[cfg(feature = "vhost-user")]
-    vhost_user_regions: BTreeMap<usize, Arc<GuestRegionMmap>>,
+    regions: BTreeMap<(usize, u8), Arc<GuestRegionMmap>>,
 }
 
 impl ShmManager {
@@ -31,18 +24,12 @@ impl ShmManager {
         Self {
             next_guest_addr: info.shm_start_addr,
             page_size: info.page_size,
-            fs_regions: BTreeMap::new(),
-            gpu_region: None,
-            #[cfg(feature = "vhost-user")]
-            vhost_user_regions: BTreeMap::new(),
+            regions: BTreeMap::new(),
         }
     }
 
     pub fn regions(&self) -> impl Iterator<Item = &Arc<GuestRegionMmap>> {
-        let regions = self.fs_regions.values().chain(&self.gpu_region);
-        #[cfg(feature = "vhost-user")]
-        let regions = regions.chain(self.vhost_user_regions.values());
-        regions
+        self.regions.values()
     }
 
     pub fn hypervisor_memory(
@@ -54,18 +41,11 @@ impl ShmManager {
         })
     }
 
-    #[cfg(not(any(feature = "tee", feature = "aws-nitro")))]
-    pub fn fs_region(&self, index: usize) -> Option<&Arc<GuestRegionMmap>> {
-        self.fs_regions.get(&index)
+    pub fn region(&self, device: usize, id: u8) -> Option<&Arc<GuestRegionMmap>> {
+        self.regions.get(&(device, id))
     }
 
-    #[cfg(feature = "gpu")]
-    pub fn gpu_region(&self) -> Option<&Arc<GuestRegionMmap>> {
-        self.gpu_region.as_ref()
-    }
-
-    #[allow(unused)]
-    fn create_region(&mut self, size: usize) -> Result<Arc<GuestRegionMmap>, Error> {
+    pub fn create_region(&mut self, device: usize, id: u8, size: usize) -> Result<(), Error> {
         let size = size
             .checked_next_multiple_of(self.page_size)
             .ok_or(Error::OutOfSpace)?;
@@ -76,36 +56,8 @@ impl ShmManager {
         let region = GuestRegionMmap::from_range(GuestAddress(self.next_guest_addr), size, None)
             .map_err(Error::Mapping)?;
         self.next_guest_addr = next_guest_addr;
-        Ok(Arc::new(region))
-    }
-
-    #[cfg(feature = "gpu")]
-    pub fn create_gpu_region(&mut self, size: usize) -> Result<(), Error> {
-        if self.gpu_region.is_some() {
-            Err(Error::DuplicatedGpuRegion)
-        } else {
-            self.gpu_region = Some(self.create_region(size)?);
-            Ok(())
-        }
-    }
-
-    #[cfg(not(feature = "tee"))]
-    pub fn create_fs_region(&mut self, index: usize, size: usize) -> Result<(), Error> {
-        let region = self.create_region(size)?;
-        self.fs_regions.insert(index, region);
+        self.regions.insert((device, id), Arc::new(region));
         Ok(())
-    }
-
-    #[cfg(feature = "vhost-user")]
-    pub fn create_vhost_user_region(&mut self, index: usize, size: usize) -> Result<(), Error> {
-        let region = self.create_region(size)?;
-        self.vhost_user_regions.insert(index, region);
-        Ok(())
-    }
-
-    #[cfg(feature = "vhost-user")]
-    pub fn vhost_user_region(&self, index: usize) -> Option<&Arc<GuestRegionMmap>> {
-        self.vhost_user_regions.get(&index)
     }
 }
 
@@ -122,7 +74,7 @@ mod tests {
         };
         let mut shm = ShmManager::new(&info);
 
-        assert!(matches!(shm.create_region(1), Err(Error::OutOfSpace)));
+        assert!(matches!(shm.create_region(0, 0, 1), Err(Error::OutOfSpace)));
         assert_eq!(shm.next_guest_addr, info.shm_start_addr);
     }
 }

@@ -66,6 +66,8 @@ pub struct Fs {
 }
 
 impl Fs {
+    pub const SHMCAP_ID_CACHE: u8 = 0;
+
     pub fn new(
         fs_id: String,
         semantics: PermissionSemantics,

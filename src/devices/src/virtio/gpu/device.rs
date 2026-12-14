@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 #[cfg(target_os = "macos")]
 use crossbeam_channel::Sender;
+use virtio_bindings::virtio_gpu::virtio_gpu_shm_id_VIRTIO_GPU_SHM_ID_HOST_VISIBLE;
 use vm_memory::{ByteValued, GuestMemoryMmap, GuestRegionMmap};
 
 use super::super::{
@@ -50,6 +51,8 @@ pub struct Gpu {
 }
 
 impl Gpu {
+    pub const SHM_ID_HOST_VISIBLE: u8 = virtio_gpu_shm_id_VIRTIO_GPU_SHM_ID_HOST_VISIBLE as u8;
+
     pub fn new(
         backend_config: GpuBackendConfig,
         displays: Box<[DisplayInfo]>,

@@ -33,6 +33,7 @@ use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
 use super::VcpuRunState;
 use super::{Error, Vmm};
 
+use crate::api::DeviceRequirements;
 #[cfg(all(target_os = "linux", target_arch = "riscv64"))]
 use crate::api::{AttachContext, AttachDevice, RtcDevice};
 use crate::vmm::device_manager::irq::IrqAllocator;
@@ -796,30 +797,9 @@ pub fn build_microvm(
         target_arch = "x86_64",
         any(target_os = "linux", target_os = "windows")
     ))]
-    if pci_enabled
-        && requirements
-            .iter()
-            .any(|requirements| requirements.shm_size.is_some())
-    {
+    if pci_enabled && requirements.iter().any(|r| !r.shm_sizes.is_empty()) {
         return Err(StartMicrovmError::PciSharedMemoryNotSupported);
     }
-    #[cfg(all(
-        target_arch = "x86_64",
-        any(target_os = "linux", target_os = "windows"),
-        feature = "gpu"
-    ))]
-    if pci_enabled
-        && requirements
-            .iter()
-            .any(|requirements| requirements.gpu_shm.is_some())
-    {
-        return Err(StartMicrovmError::PciSharedMemoryNotSupported);
-    }
-    let fs_shm_sizes: Vec<Option<usize>> = requirements.iter().map(|r| r.shm_size).collect();
-    #[cfg(feature = "gpu")]
-    let gpu_shm_size = requirements.iter().filter_map(|r| r.gpu_shm).next();
-    #[cfg(not(feature = "gpu"))]
-    let gpu_shm_size: Option<usize> = None;
     let use_vhost_user = requirements.iter().any(|r| r.process_shareable_memory);
     #[cfg(target_os = "macos")]
     let ram_in_blocks = requirements.iter().any(|r| r.replaces_guest_ram);
@@ -855,8 +835,7 @@ pub fn build_microvm(
         #[cfg(feature = "tee")]
         vm_resources.initrd_bundle.as_ref(),
         vm_resources.firmware_config.as_ref(),
-        &fs_shm_sizes,
-        gpu_shm_size,
+        &requirements,
         use_vhost_user,
         &payload,
         #[cfg(target_os = "macos")]
@@ -2095,8 +2074,7 @@ pub fn create_guest_memory(
         &crate::vmm::vmm_config::kernel_bundle::InitrdBundle,
     >,
     firmware_config: Option<&crate::vmm::vmm_config::firmware::FirmwareConfig>,
-    fs_shm_sizes: &[Option<usize>],
-    gpu_shm_size: Option<usize>,
+    requirements: &[DeviceRequirements],
     use_vhost_user: bool,
     payload: &Payload,
     #[cfg(target_os = "macos")] ram_in_blocks: bool,
@@ -2168,27 +2146,14 @@ pub fn create_guest_memory(
         _ => arch::arch_memory_regions(mem_size, 0, _firmware_size),
     };
 
-    #[allow(unused_mut)]
     let mut shm_manager = ShmManager::new(&arch_mem_info);
-
-    #[cfg(feature = "tee")]
-    let _ = fs_shm_sizes;
-    #[cfg(not(feature = "tee"))]
-    for (index, shm_size) in fs_shm_sizes.iter().enumerate() {
-        if let Some(shm_size) = shm_size {
+    for (index, device) in requirements.iter().enumerate() {
+        for (&id, &size) in &device.shm_sizes {
             shm_manager
-                .create_fs_region(index, *shm_size)
+                .create_region(index, id, size)
                 .map_err(StartMicrovmError::ShmCreate)?;
         }
     }
-    #[cfg(feature = "gpu")]
-    if let Some(size) = gpu_shm_size {
-        shm_manager
-            .create_gpu_region(size)
-            .map_err(StartMicrovmError::ShmCreate)?;
-    }
-    #[cfg(not(feature = "gpu"))]
-    let _ = gpu_shm_size;
 
     let _ = use_vhost_user;
 
@@ -2873,7 +2838,6 @@ pub mod tests {
             None,
             None,
             &[],
-            None,
             false,
             &Payload::Empty,
             #[cfg(target_os = "macos")]
@@ -2892,8 +2856,17 @@ pub mod tests {
             64,
             None,
             None,
-            &[Some(1), None, Some(1)],
-            Some(1),
+            &[
+                DeviceRequirements {
+                    shm_sizes: [(0, 1), (255, 1)].into(),
+                    ..Default::default()
+                },
+                DeviceRequirements::default(),
+                DeviceRequirements {
+                    shm_sizes: [(0, 1)].into(),
+                    ..Default::default()
+                },
+            ],
             false,
             &Payload::Empty,
             #[cfg(any(target_os = "macos", target_os = "linux"))]
@@ -2907,12 +2880,10 @@ pub mod tests {
             physical_memory.get_host_address(ram_addr).unwrap(),
             ram.get_host_address(ram_addr).unwrap()
         );
-        assert!(shm.fs_region(1).is_none());
-        let fs_regions = [shm.fs_region(0).unwrap(), shm.fs_region(2).unwrap()];
-        let regions = fs_regions.into_iter();
-        #[cfg(feature = "gpu")]
-        let regions = regions.chain([shm.gpu_region().unwrap()]);
-        for (index, region) in regions.enumerate() {
+        assert!(shm.region(1, 0).is_none());
+        assert!(shm.region(2, 255).is_none());
+        for (index, (device, id)) in [(0, 0), (0, 255), (2, 0)].into_iter().enumerate() {
+            let region = shm.region(device, id).unwrap();
             let start = GuestAddress(info.shm_start_addr + (index * info.page_size) as u64);
             assert_eq!(region.start_addr(), start);
             assert_eq!(region.size(), info.page_size);
@@ -2930,8 +2901,7 @@ pub mod tests {
     fn test_create_guest_memory_advises_huge_pages_only_when_asked() {
         for thp in [true, false] {
             let (guest_memory, _info, _shm_manager, _payload_config) =
-                create_guest_memory(64, None, None, &[], None, false, &Payload::Empty, thp)
-                    .unwrap();
+                create_guest_memory(64, None, None, &[], false, &Payload::Empty, thp).unwrap();
             let smaps = std::fs::read_to_string("/proc/self/smaps").unwrap();
             for region in guest_memory.iter() {
                 let addr = region.as_ptr() as usize;
@@ -2972,17 +2942,9 @@ pub mod tests {
     fn test_create_guest_memory_maps_ram_in_blocks_only_when_asked() {
         const MIB: u64 = 1 << 20;
         for (ram_in_blocks, entry_size) in [(true, RECLAIM_BLOCK_SIZE), (false, 64 * MIB)] {
-            let (guest_memory, info, _shm_manager, payload_config) = create_guest_memory(
-                64,
-                None,
-                None,
-                &[],
-                None,
-                false,
-                &Payload::Empty,
-                ram_in_blocks,
-            )
-            .unwrap();
+            let (guest_memory, info, _shm_manager, payload_config) =
+                create_guest_memory(64, None, None, &[], false, &Payload::Empty, ram_in_blocks)
+                    .unwrap();
             assert_eq!(payload_config.ram_in_blocks, ram_in_blocks);
             assert_eq!(info.ram_last_addr - info.ram_start_addr, 64 * MIB);
             for addr in [info.ram_start_addr, info.ram_last_addr - 1] {
@@ -2997,7 +2959,7 @@ pub mod tests {
     #[cfg(target_os = "macos")]
     fn test_ram_that_cant_be_mapped_in_blocks_is_reported() {
         let (guest_memory, info, _shm_manager, _payload_config) =
-            create_guest_memory(64, None, None, &[], None, false, &Payload::Empty, false).unwrap();
+            create_guest_memory(64, None, None, &[], false, &Payload::Empty, false).unwrap();
 
         let mut asked = None;
         let in_blocks = map_ram_in_blocks(&guest_memory, &info, |_, ram| {

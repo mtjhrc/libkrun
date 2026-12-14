@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 #[cfg(not(any(feature = "tee", feature = "aws-nitro")))]
 use std::ffi::CString;
 use std::io::IsTerminal;
@@ -36,19 +36,20 @@ use devices::virtio::balloon::FreePageReportingMode;
 #[cfg(feature = "blk")]
 use devices::virtio::block::{DiskFormat, SyncMode};
 #[cfg(not(any(feature = "tee", feature = "aws-nitro")))]
+use devices::virtio::fs::Fs;
+#[cfg(not(any(feature = "tee", feature = "aws-nitro")))]
 use devices::virtio::fs::virtual_entry::{VirtualDirEntry, VirtualEntry, VirtualEntryContent};
 #[cfg(not(any(feature = "tee", feature = "aws-nitro")))]
 pub use devices::virtio::fs::{CachePolicy, PermissionSemantics};
-#[cfg(feature = "gpu")]
-use devices::virtio::gpu::GpuBackendConfig;
 #[cfg(all(feature = "gpu", target_os = "linux"))]
 use devices::virtio::gpu::GpuError;
+#[cfg(feature = "gpu")]
+use devices::virtio::gpu::{Gpu, GpuBackendConfig};
 use devices::virtio::{PortDescription, VirtioDevice, VirtioShmRegion, VmmExitObserver, port_io};
 #[cfg(feature = "input")]
 use krun_input;
 use polly::event_manager::{EventManager, Subscriber};
 use vm_memory::GuestMemoryMmap;
-#[cfg(any(feature = "gpu", not(any(feature = "tee", feature = "aws-nitro"))))]
 use vm_memory::GuestRegionMmap;
 
 use super::error::VmmError;
@@ -59,12 +60,8 @@ use super::export_bitflags;
 #[derive(Default)]
 #[non_exhaustive]
 pub struct DeviceRequirements {
-    /// Size of shared memory (DAX) window needed, if any.
-    pub shm_size: Option<usize>,
-    // TODO: unify fs and gpu shm into a single SHM abstraction
-    /// GPU shared memory size, if this is a GPU device.
-    #[cfg(feature = "gpu")]
-    pub gpu_shm: Option<usize>,
+    /// Shared memory sizes in bytes, keyed by device-specific region ID.
+    pub shm_sizes: BTreeMap<u8, usize>,
     /// Whether this device needs process-shareable memory (vhost-user).
     pub process_shareable_memory: bool,
     /// Supplies the guest RTC, suppressing any legacy or implicit RTC.
@@ -178,32 +175,15 @@ impl<'a> AttachContext<'a> {
         &self.vmm.guest_memory
     }
 
-    /// The resolved SHM region for the current device index, if one was
-    /// allocated based on [`DeviceRequirements::shm_size`].
+    /// Look up a region allocated from [`DeviceRequirements::shm_sizes`].
     /// Use [`Self::shm_mapping`] to retain the backing in a worker.
-    #[cfg(not(any(feature = "tee", feature = "aws-nitro")))]
-    pub fn resolved_shm_region(&self) -> Option<ResolvedShmRegion> {
-        self.shm_mapping().map(|region| region.as_ref().into())
+    pub fn resolved_shm_region(&self, id: u8) -> Option<ResolvedShmRegion> {
+        self.shm_mapping(id).map(|region| region.as_ref().into())
     }
 
-    /// The backing for this device's SHM window. A worker can retain a clone
-    /// for as long as it uses the host address.
-    #[cfg(not(any(feature = "tee", feature = "aws-nitro")))]
-    pub fn shm_mapping(&self) -> Option<&Arc<GuestRegionMmap>> {
-        self.vmm.shm_manager.fs_region(self.device_index)
-    }
-
-    /// The resolved GPU SHM region, if GPU is enabled and a region was allocated.
-    /// Use [`Self::gpu_shm_mapping`] to retain the backing in a worker.
-    #[cfg(feature = "gpu")]
-    pub fn resolved_gpu_shm_region(&self) -> Option<ResolvedShmRegion> {
-        self.gpu_shm_mapping().map(|region| region.as_ref().into())
-    }
-
-    /// The backing for the GPU SHM window.
-    #[cfg(feature = "gpu")]
-    pub fn gpu_shm_mapping(&self) -> Option<&Arc<GuestRegionMmap>> {
-        self.vmm.shm_manager.gpu_region()
+    /// Workers must retain a clone while using the region's host address.
+    pub fn shm_mapping(&self, id: u8) -> Option<&Arc<GuestRegionMmap>> {
+        self.vmm.shm_manager.region(self.device_index, id)
     }
 
     /// The index of the current device within its device manager.
@@ -272,7 +252,6 @@ pub struct ResolvedShmRegion {
     pub size: usize,
 }
 
-#[cfg(any(feature = "gpu", not(any(feature = "tee", feature = "aws-nitro"))))]
 impl From<&GuestRegionMmap> for ResolvedShmRegion {
     fn from(region: &GuestRegionMmap) -> Self {
         let region = VirtioShmRegion::from(region);
@@ -795,7 +774,11 @@ impl<'a> AttachDevice<'a> for FsDevice<'a> {
     #[cfg_attr(feature = "ffi", ffier(skip))]
     fn requirements(&self) -> DeviceRequirements {
         DeviceRequirements {
-            shm_size: self.shm_size,
+            shm_sizes: self
+                .shm_size
+                .into_iter()
+                .map(|size| (Fs::SHMCAP_ID_CACHE, size))
+                .collect(),
             ..Default::default()
         }
     }
@@ -821,7 +804,7 @@ impl<'a> AttachDevice<'a> for FsDevice<'a> {
             }
             // Set up SHM region if allocated
             #[cfg(not(any(feature = "tee", feature = "aws-nitro")))]
-            if let Some(region) = ctx.shm_mapping() {
+            if let Some(region) = ctx.shm_mapping(Fs::SHMCAP_ID_CACHE) {
                 fs.set_shm_mapping(Arc::clone(region));
             }
         }
@@ -2242,7 +2225,7 @@ impl<'a> AttachDevice<'a> for GpuDevice {
     #[cfg_attr(feature = "ffi", ffier(skip))]
     fn requirements(&self) -> DeviceRequirements {
         DeviceRequirements {
-            gpu_shm: Some(self.shm_size),
+            shm_sizes: BTreeMap::from([(Gpu::SHM_ID_HOST_VISIBLE, self.shm_size)]),
             ..Default::default()
         }
     }
@@ -2262,7 +2245,7 @@ impl<'a> AttachDevice<'a> for GpuDevice {
 
         let inner = Arc::new(Mutex::new(gpu));
 
-        if let Some(region) = ctx.gpu_shm_mapping() {
+        if let Some(region) = ctx.shm_mapping(Gpu::SHM_ID_HOST_VISIBLE) {
             inner.lock().unwrap().set_shm_mapping(Arc::clone(region));
         }
 
