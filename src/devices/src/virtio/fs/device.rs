@@ -1,6 +1,7 @@
 #[cfg(target_os = "macos")]
 use crossbeam_channel::Sender;
 use std::cmp;
+use std::collections::BTreeMap;
 use std::io::Write;
 use std::mem::size_of;
 use std::sync::Arc;
@@ -54,7 +55,7 @@ pub struct Fs {
     allow_idmap: bool,
     // Attribute timeout restored when switching back to LinuxComplete.
     cached_attr_timeout: Duration,
-    shm_region: Option<DeviceShm>,
+    shm_regions: BTreeMap<u8, DeviceShm>,
     passthrough_cfg: Option<passthrough::Config>,
     read_only: bool,
     virtual_entries: Vec<VirtualDirEntry<'static>>,
@@ -97,7 +98,7 @@ impl Fs {
             config,
             allow_idmap,
             cached_attr_timeout: DEFAULT_ATTR_TIMEOUT,
-            shm_region: None,
+            shm_regions: BTreeMap::new(),
             passthrough_cfg: fs_cfg,
             read_only,
             virtual_entries,
@@ -120,11 +121,13 @@ impl Fs {
     /// Configure an externally owned SHM window. The caller must keep the
     /// mapping alive while the device and its worker can access it.
     pub fn set_shm_region(&mut self, shm_region: VirtioShmRegion) {
-        self.shm_region = Some(shm_region.into());
+        self.shm_regions
+            .insert(Self::SHMCAP_ID_CACHE, shm_region.into());
     }
 
     pub fn set_shm_mapping(&mut self, mapping: Arc<GuestRegionMmap>) {
-        self.shm_region = Some(mapping.into());
+        self.shm_regions
+            .insert(Self::SHMCAP_ID_CACHE, mapping.into());
     }
 
     pub fn set_permission_semantics(&mut self, semantics: PermissionSemantics) -> bool {
@@ -310,7 +313,7 @@ impl VirtioDevice for Fs {
             interrupt.clone(),
             mem.clone(),
             self.allow_idmap,
-            self.shm_region.clone(),
+            self.shm_regions.get(&Self::SHMCAP_ID_CACHE).cloned(),
             self.passthrough_cfg.clone(),
             self.read_only,
             virtual_entries,
@@ -333,8 +336,8 @@ impl VirtioDevice for Fs {
         self.device_state.is_activated()
     }
 
-    fn shm_region(&self) -> Option<&VirtioShmRegion> {
-        self.shm_region.as_ref().map(|shm| &shm.region)
+    fn shm_region(&self, id: u8) -> Option<&VirtioShmRegion> {
+        self.shm_regions.get(&id).map(|shm| &shm.region)
     }
 
     fn reset(&mut self) -> bool {

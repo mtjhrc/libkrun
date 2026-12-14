@@ -6,6 +6,7 @@
 //! This module provides a wrapper around the vhost crate's Frontend,
 //! adapting it to work with libkrun's VirtioDevice trait.
 
+use std::collections::BTreeMap;
 use std::io::{self, ErrorKind, IoSlice, IoSliceMut, Read, Result as IoResult, Write};
 use std::mem;
 use std::os::fd::{AsRawFd, FromRawFd, RawFd};
@@ -34,13 +35,15 @@ use vhost::vhost_user::{
     VhostUserProtocolFeatures,
 };
 use vhost::{VhostBackend, VhostUserMemoryRegionInfo, VringConfigData};
-use vm_memory::{Address, ByteValued, GuestMemoryBackend, GuestMemoryMmap, GuestMemoryRegion};
+use vm_memory::{
+    Address, ByteValued, GuestMemoryBackend, GuestMemoryMmap, GuestMemoryRegion, GuestRegionMmap,
+};
 use vmm_sys_util::eventfd::EventFd as VhostEventFd;
 
 use crate::display::DisplayInfo;
 use crate::virtio::{
-    ActivateError, ActivateResult, DeviceQueue, DeviceState, InterruptTransport, QueueConfig,
-    VirtioDevice, VirtioShmRegion,
+    ActivateError, ActivateResult, DeviceQueue, DeviceShm, DeviceState, InterruptTransport,
+    QueueConfig, VirtioDevice, VirtioShmRegion,
 };
 
 /// VHOST_USER_F_PROTOCOL_FEATURES (bit 30) is a backend-only feature
@@ -98,8 +101,28 @@ fn send_gpu_set_socket(
 /// Handles backend-to-frontend requests on the BACKEND_REQ channel,
 /// in particular shmem_map/shmem_unmap for devices that use shared memory regions.
 struct BackendReqInner {
-    shm_region: Option<VirtioShmRegion>,
+    shm_regions: BTreeMap<u8, DeviceShm>,
     device_name: String,
+    mappings: BTreeMap<(u8, u64), u64>,
+}
+
+impl BackendReqInner {
+    fn shmem_addr(&self, req: &VhostUserMMap) -> io::Result<u64> {
+        let shm = &self
+            .shm_regions
+            .get(&req.shmid)
+            .ok_or_else(|| io::Error::from_raw_os_error(libc::ENOTSUP))?
+            .region;
+        if req.len == 0
+            || req
+                .shm_offset
+                .checked_add(req.len)
+                .is_none_or(|end| end > shm.size as u64)
+        {
+            return Err(io::Error::from_raw_os_error(libc::EINVAL));
+        }
+        Ok(shm.host_addr + req.shm_offset)
+    }
 }
 
 impl VhostUserFrontendReqHandlerMut for BackendReqInner {
@@ -109,30 +132,20 @@ impl VhostUserFrontendReqHandlerMut for BackendReqInner {
     }
 
     fn shmem_map(&mut self, req: &VhostUserMMap, fd: &dyn AsRawFd) -> io::Result<u64> {
-        let shm = self
-            .shm_region
-            .as_ref()
-            .ok_or_else(|| io::Error::from_raw_os_error(libc::ENOTSUP))?;
-
+        let addr = self.shmem_addr(req)?;
         let shm_offset = req.shm_offset;
         let len = req.len;
         let fd_offset = req.fd_offset;
         let flags = req.flags;
-
-        let end = shm_offset
-            .checked_add(len)
-            .ok_or_else(|| io::Error::from_raw_os_error(libc::EINVAL))?;
-        if end > shm.size as u64 {
-            error!(
-                "{}: shmem_map out of bounds: offset={:#x} len={:#x} region_size={:#x}",
-                self.device_name, shm_offset, len, shm.size
-            );
+        let id = req.shmid;
+        let end = shm_offset + len;
+        if let Some((&(_, start), &size)) = self.mappings.range((id, 0)..(id, end)).next_back()
+            && start + size > shm_offset
+        {
             return Err(io::Error::from_raw_os_error(libc::EINVAL));
         }
-
-        let addr = shm.host_addr + shm_offset;
         let prot = if VhostUserMMapFlags::from_bits(flags)
-            .unwrap_or_default()
+            .ok_or_else(|| io::Error::from_raw_os_error(libc::EINVAL))?
             .contains(VhostUserMMapFlags::WRITABLE)
         {
             libc::PROT_READ | libc::PROT_WRITE
@@ -158,6 +171,7 @@ impl VhostUserFrontendReqHandlerMut for BackendReqInner {
             return Err(err);
         }
 
+        self.mappings.insert((id, shm_offset), len);
         debug!(
             "{}: shmem_map: offset={:#x} len={:#x} fd_offset={:#x}",
             self.device_name, shm_offset, len, fd_offset
@@ -166,26 +180,13 @@ impl VhostUserFrontendReqHandlerMut for BackendReqInner {
     }
 
     fn shmem_unmap(&mut self, req: &VhostUserMMap) -> io::Result<u64> {
-        let shm = self
-            .shm_region
-            .as_ref()
-            .ok_or_else(|| io::Error::from_raw_os_error(libc::ENOTSUP))?;
-
+        let addr = self.shmem_addr(req)?;
         let shm_offset = req.shm_offset;
         let len = req.len;
-
-        let end = shm_offset
-            .checked_add(len)
-            .ok_or_else(|| io::Error::from_raw_os_error(libc::EINVAL))?;
-        if end > shm.size as u64 {
-            error!(
-                "{}: shmem_unmap out of bounds: offset={:#x} len={:#x} region_size={:#x}",
-                self.device_name, shm_offset, len, shm.size
-            );
+        let key = (req.shmid, shm_offset);
+        if self.mappings.get(&key) != Some(&len) {
             return Err(io::Error::from_raw_os_error(libc::EINVAL));
         }
-
-        let addr = shm.host_addr + shm_offset;
 
         // SAFETY: addr is within the pre-allocated shm_region (bounds checked above).
         let result = unsafe {
@@ -205,6 +206,7 @@ impl VhostUserFrontendReqHandlerMut for BackendReqInner {
             return Err(err);
         }
 
+        self.mappings.remove(&key);
         debug!(
             "{}: shmem_unmap: offset={:#x} len={:#x}",
             self.device_name, shm_offset, len
@@ -257,8 +259,8 @@ pub struct VhostUserDevice {
     /// User-configured display resolutions for GPU devices (indexed by scanout_id).
     gpu_display_info: Vec<DisplayInfo>,
 
-    /// Shared memory region for devices that need it (e.g., media, GPU)
-    shm_region: Option<VirtioShmRegion>,
+    /// Shared memory regions for devices that need it (e.g., media, GPU)
+    shm_regions: BTreeMap<u8, DeviceShm>,
 
     /// Handler for backend-to-frontend requests (BACKEND_REQ protocol feature)
     backend_req_handler: Option<FrontendReqHandler<Mutex<BackendReqInner>>>,
@@ -408,7 +410,7 @@ impl VhostUserDevice {
             vring_call_event: None,
             gpu_socket: None,
             gpu_display_info,
-            shm_region: None,
+            shm_regions: BTreeMap::new(),
             backend_req_handler: None,
             display_backend: if device_type == VIRTIO_ID_GPU {
                 display_backend
@@ -419,8 +421,8 @@ impl VhostUserDevice {
         })
     }
 
-    pub fn set_shm_region(&mut self, region: VirtioShmRegion) {
-        self.shm_region = Some(region);
+    pub fn set_shm_mapping(&mut self, id: u8, mapping: Arc<GuestRegionMmap>) {
+        self.shm_regions.insert(id, mapping.into());
     }
 
     /// Activate the vhost-user device by setting up memory and vrings.
@@ -470,7 +472,8 @@ impl VhostUserDevice {
             .contains(VhostUserProtocolFeatures::BACKEND_REQ)
         {
             let inner = BackendReqInner {
-                shm_region: self.shm_region.clone(),
+                shm_regions: self.shm_regions.clone(),
+                mappings: BTreeMap::new(),
                 device_name: self.device_name.clone(),
             };
             let handler = FrontendReqHandler::new(Arc::new(Mutex::new(inner)))
@@ -747,8 +750,8 @@ impl VirtioDevice for VhostUserDevice {
         matches!(self.device_state, DeviceState::Activated(_, _))
     }
 
-    fn shm_region(&self) -> Option<&VirtioShmRegion> {
-        self.shm_region.as_ref()
+    fn shm_region(&self, id: u8) -> Option<&VirtioShmRegion> {
+        self.shm_regions.get(&id).map(|shm| &shm.region)
     }
 
     fn reset(&mut self) -> bool {
@@ -1507,5 +1510,90 @@ impl Subscriber for VhostUserDevice {
             EventSet::IN,
             self.activate_evt.as_raw_fd() as u64,
         )]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::FileExt;
+    use utils::tempfile::TempFile;
+    use vm_memory::{Bytes, GuestAddress, MemoryRegionAddress};
+
+    #[test]
+    fn map_and_unmap_are_scoped_to_id_and_exact_range() {
+        let size = unsafe { libc::sysconf(libc::_SC_PAGESIZE) } as usize;
+        let first = Arc::new(GuestRegionMmap::from_range(GuestAddress(0), size, None).unwrap());
+        let second =
+            Arc::new(GuestRegionMmap::from_range(GuestAddress(size as u64), size, None).unwrap());
+        let mut handler = BackendReqInner {
+            shm_regions: [(1, first.clone().into()), (255, second.clone().into())].into(),
+            mappings: BTreeMap::new(),
+            device_name: String::new(),
+        };
+        let backing = TempFile::new().unwrap();
+        let file = backing.as_file();
+        file.set_len(2 * size as u64).unwrap();
+        file.write_all_at(&[42], 0).unwrap();
+        file.write_all_at(&[99], size as u64).unwrap();
+        let mut req = VhostUserMMap {
+            len: size as u64,
+            ..Default::default()
+        };
+        assert!(handler.shmem_map(&req, file).is_err());
+        req.shmid = 1;
+        handler.shmem_map(&req, file).unwrap();
+        assert!(handler.shmem_map(&req, file).is_err());
+        req.shmid = 255;
+        assert!(handler.shmem_unmap(&req).is_err());
+        req.fd_offset = size as u64;
+        handler.shmem_map(&req, file).unwrap();
+        assert_eq!(second.read_obj::<u8>(MemoryRegionAddress(0)).unwrap(), 99);
+        req.len /= 2;
+        assert!(handler.shmem_unmap(&req).is_err());
+        req.len = size as u64;
+        handler.shmem_unmap(&req).unwrap();
+        assert_eq!(first.read_obj::<u8>(MemoryRegionAddress(0)).unwrap(), 42);
+        req.shmid = 1;
+        handler.shmem_unmap(&req).unwrap();
+        assert!(handler.shmem_unmap(&req).is_err());
+    }
+
+    #[test]
+    fn backend_requests_use_retained_mapping_for_selected_id() {
+        let mapping = Arc::new(GuestRegionMmap::from_range(GuestAddress(0), 4096, None).unwrap());
+        let backing = Arc::downgrade(&mapping);
+        let addr = mapping.as_ptr() as u64;
+        let regions = BTreeMap::from([(255, DeviceShm::from(mapping))]);
+        let handler = BackendReqInner {
+            shm_regions: regions.clone(),
+            mappings: BTreeMap::new(),
+            device_name: String::new(),
+        };
+        drop(regions);
+        assert!(backing.upgrade().is_some());
+        let mut req = VhostUserMMap {
+            shmid: 255,
+            shm_offset: 1024,
+            len: 3072,
+            ..Default::default()
+        };
+        assert_eq!(handler.shmem_addr(&req).unwrap(), addr + 1024);
+        req.len += 1;
+        assert_eq!(
+            handler.shmem_addr(&req).unwrap_err().raw_os_error(),
+            Some(libc::EINVAL)
+        );
+        req.len = 1;
+        req.shm_offset = u64::MAX;
+        assert!(handler.shmem_addr(&req).is_err());
+        req.shm_offset = 0;
+        req.shmid = 0;
+        assert_eq!(
+            handler.shmem_addr(&req).unwrap_err().raw_os_error(),
+            Some(libc::ENOTSUP)
+        );
+        drop(handler);
+        assert!(backing.upgrade().is_none());
     }
 }

@@ -443,8 +443,8 @@ pub trait VirtioDevice: AsAny + Send {
         false
     }
 
-    /// Get base and size of the SHM region
-    fn shm_region(&self) -> Option<&VirtioShmRegion> {
+    /// Look up a shared memory region by its device-specific ID.
+    fn shm_region(&self, _id: u8) -> Option<&VirtioShmRegion> {
         None
     }
 }

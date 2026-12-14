@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::io::Write;
 use std::mem::size_of;
 use std::sync::Arc;
@@ -39,7 +40,7 @@ pub struct Gpu {
     pub(crate) avail_features: u64,
     pub(crate) acked_features: u64,
     pub(crate) device_state: DeviceState,
-    shm_region: Option<DeviceShm>,
+    shm_regions: BTreeMap<u8, DeviceShm>,
     num_capsets: u32,
     backend_config: Option<GpuBackendConfig>,
     #[cfg(target_os = "macos")]
@@ -63,7 +64,7 @@ impl Gpu {
             avail_features: AVAIL_FEATURES,
             acked_features: 0,
             device_state: DeviceState::Inactive,
-            shm_region: None,
+            shm_regions: BTreeMap::new(),
             num_capsets: backend_config.capset_mask.count_ones(),
             backend_config: Some(backend_config),
             #[cfg(target_os = "macos")]
@@ -85,11 +86,13 @@ impl Gpu {
     /// mapping alive while the device and its worker can access it.
     pub fn set_shm_region(&mut self, shm_region: VirtioShmRegion) {
         debug!("virtio_gpu: set_shm_region");
-        self.shm_region = Some(shm_region.into());
+        self.shm_regions
+            .insert(Self::SHM_ID_HOST_VISIBLE, shm_region.into());
     }
 
     pub fn set_shm_mapping(&mut self, mapping: Arc<GuestRegionMmap>) {
-        self.shm_region = Some(mapping.into());
+        self.shm_regions
+            .insert(Self::SHM_ID_HOST_VISIBLE, mapping.into());
     }
 
     pub fn set_export_table(&mut self, export_table: ExportTable) {
@@ -225,7 +228,7 @@ impl VirtioDevice for Gpu {
             ActivateError::BadActivate
         })?;
 
-        let shm_region = match self.shm_region.as_ref() {
+        let shm_region = match self.shm_regions.get(&Self::SHM_ID_HOST_VISIBLE) {
             Some(s) => s.clone(),
             None => panic!("virtio_gpu: missing SHM region"),
         };
@@ -258,9 +261,9 @@ impl VirtioDevice for Gpu {
         self.device_state.is_activated()
     }
 
-    fn shm_region(&self) -> Option<&VirtioShmRegion> {
+    fn shm_region(&self, id: u8) -> Option<&VirtioShmRegion> {
         debug!("virtio_gpu: GET_shm_region");
-        self.shm_region.as_ref().map(|shm| &shm.region)
+        self.shm_regions.get(&id).map(|shm| &shm.region)
     }
 }
 

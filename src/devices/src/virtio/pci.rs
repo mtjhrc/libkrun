@@ -688,7 +688,7 @@ impl VirtioPciTransport {
                 locked.device_name().to_string(),
                 locked.avail_features(),
                 locked.config_len(),
-                locked.shm_region().is_some(),
+                (0..=u8::MAX).any(|id| locked.shm_region(id).is_some()),
             )
         };
 

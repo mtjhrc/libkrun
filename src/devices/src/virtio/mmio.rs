@@ -289,14 +289,13 @@ impl BusDevice for MmioTransport {
                     0xfc => self.state.config_generation,
                     0xb0..=0xbc => {
                         // For no SHM region or invalid region the kernel looks for length of -1
-                        let (shm_base, shm_len) = if self.shm_region_select > 1 {
-                            (0, !0)
-                        } else {
-                            match self.locked_device().shm_region() {
-                                Some(region) => (region.guest_addr, region.size as u64),
-                                None => (0, !0),
-                            }
-                        };
+                        let device = self.locked_device();
+                        let (shm_base, shm_len) = u8::try_from(self.shm_region_select)
+                            .ok()
+                            .and_then(|id| device.shm_region(id))
+                            .map_or((0, u64::MAX), |region| {
+                                (region.guest_addr, region.size as u64)
+                            });
                         match offset {
                             0xb0 => shm_len as u32,
                             0xb4 => (shm_len >> 32) as u32,
@@ -417,6 +416,7 @@ impl BusDevice for MmioTransport {
 
 #[cfg(test)]
 pub(crate) mod tests {
+    use std::collections::BTreeMap;
     use utils::byte_order::{read_le_u32, write_le_u32};
 
     use super::*;
@@ -426,6 +426,7 @@ pub(crate) mod tests {
     static QUEUE_CONFIG: [QueueConfig; 2] = [QueueConfig::new(16), QueueConfig::new(32)];
 
     pub(crate) struct DummyDevice {
+        shm_regions: BTreeMap<u8, VirtioShmRegion>,
         acked_features: u64,
         avail_features: u64,
         device_activated: bool,
@@ -435,6 +436,7 @@ pub(crate) mod tests {
     impl DummyDevice {
         pub(crate) fn new() -> Self {
             DummyDevice {
+                shm_regions: BTreeMap::new(),
                 acked_features: 0,
                 avail_features: 0,
                 device_activated: false,
@@ -448,6 +450,10 @@ pub(crate) mod tests {
     }
 
     impl VirtioDevice for DummyDevice {
+        fn shm_region(&self, id: u8) -> Option<&VirtioShmRegion> {
+            self.shm_regions.get(&id)
+        }
+
         fn device_type(&self) -> u32 {
             123
         }
@@ -570,6 +576,46 @@ pub(crate) mod tests {
             transport.interrupt.status(),
             (VIRTIO_MMIO_INT_VRING | VIRTIO_MMIO_INT_CONFIG) as usize
         );
+    }
+
+    #[test]
+    fn shm_selector_uses_the_full_register() {
+        let mem = GuestMemoryMmap::from_ranges(&[(GuestAddress(0), 0x1000)]).unwrap();
+        let mut device = DummyDevice::new();
+        for (id, guest_addr, size) in [(1, 0x1_0000_0000, 4096), (255, 0x1_0000_1000, 8192)] {
+            device.shm_regions.insert(
+                id,
+                VirtioShmRegion {
+                    host_addr: 0,
+                    guest_addr,
+                    size,
+                },
+            );
+        }
+        let mut transport = MmioTransport::new(
+            mem,
+            DummyIrqChip::new().into(),
+            Arc::new(Mutex::new(device)),
+        )
+        .unwrap();
+        for (selector, len, base) in [
+            (0u32, u64::MAX, 0),
+            (1, 4096, 0x1_0000_0000u64),
+            (255, 8192, 0x1_0000_1000),
+            (257, u64::MAX, 0),
+        ] {
+            transport.write(0, 0xac, &selector.to_le_bytes());
+            let mut read = |offset| {
+                let mut bytes = [0; 8];
+                transport.read(0, offset, &mut bytes[..4]);
+                transport.read(0, offset + 4, &mut bytes[4..]);
+                u64::from_le_bytes(bytes)
+            };
+            assert_eq!(read(0xb0), len);
+            if len != u64::MAX {
+                assert_eq!(read(0xb8), base);
+            }
+        }
     }
 
     #[test]
