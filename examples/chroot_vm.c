@@ -35,7 +35,7 @@
 #define VIRTIO_DEVICE_VSOCK   19
 #define VIRTIO_DEVICE_SND     25
 #define VIRTIO_DEVICE_CAN     36
-#define VIRTIO_DEVICE_MEDIA   45
+#define VIRTIO_DEVICE_MEDIA   48
 
 #if defined(__linux__) && defined(__x86_64__)
 #define KRUN_PCI_TRANSPORT_SUPPORTED 1
